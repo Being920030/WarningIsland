@@ -1,0 +1,536 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using ClassIsland.Core.Abstractions.Controls;
+using ClassIsland.Core.Attributes;
+using ClassIsland.Core.Enums.SettingsWindow;
+using WarningIsland.Models;
+using WarningIsland.Services;
+
+namespace WarningIsland.Views;
+
+/// <summary>
+/// 插件设置页：数据源、地区过滤、显示样式、刷新节奏全在这里，改完即时保存。
+/// </summary>
+[SettingsPageInfo(
+    "doubao.warning.island.settings",
+    "国家预警",
+    "\ue7ba",
+    "\ue7ba",
+    SettingsPageCategory.External)]
+public class WarningSettingsPage : SettingsPageBase
+{
+    private static readonly IBrush Divider = new SolidColorBrush(Color.Parse("#22808080"));
+    private bool _loading;
+
+    public WarningSettingsPage()
+    {
+        var settings = PluginSettings.Current;
+        _loading = true;
+
+        var root = new StackPanel
+        {
+            Spacing = 0,
+            Margin = new Thickness(20, 14, 0, 24),
+            MaxWidth = 900,
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+
+        root.Children.Add(new TextBlock
+        {
+            Text = "国家预警",
+            FontSize = 24,
+            FontWeight = FontWeight.SemiBold
+        });
+        root.Children.Add(new TextBlock
+        {
+            Text = "从中国气象局的公开预警接口读取本地气象预警信号，按等级配色显示在主界面组件上。只读取公开页面，不修改任何第三方程序。",
+            FontSize = 13,
+            Opacity = 0.7,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 6, 0, 8)
+        });
+
+        root.Children.Add(SectionTitle("数据源"));
+
+        var sourceBox = new ComboBox
+        {
+            ItemsSource = SourceCatalog.All,
+            SelectedItem = SourceCatalog.Find(settings.Source),
+            Width = 260,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        sourceBox.SelectionChanged += (_, _) =>
+        {
+            if (_loading || sourceBox.SelectedItem is not SourceOption option)
+            {
+                return;
+            }
+
+            settings.Source = option.Value;
+            settings.Save();
+            PluginLog.Write("数据源改为「" + option.Label + "」，正在刷新");
+            _ = WarningService.Instance?.RefreshAsync(false);
+        };
+        root.Children.Add(Row("预警数据源",
+            "国家应急广播（CMG）条数更全，还带类型等级和正文；中国天气网留作备用，应急广播不通时也会自动回退。",
+            sourceBox));
+
+        root.Children.Add(SectionTitle("地区"));
+
+        var currentCity = CityCatalog.FindCity(settings.RegionCity);
+        var cityBox = new ComboBox
+        {
+            ItemsSource = CityCatalog.All,
+            SelectedItem = currentCity,
+            Width = 200,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var districtBox = new ComboBox
+        {
+            ItemsSource = currentCity.Districts,
+            SelectedItem = CityCatalog.FindDistrict(currentCity, settings.RegionDistrict),
+            Width = 150,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        void Reselect()
+        {
+            if (_loading) return;
+            _ = WarningService.Instance?.RefreshAsync(false);
+        }
+
+        cityBox.SelectionChanged += (_, _) =>
+        {
+            if (_loading || cityBox.SelectedItem is not CityOption city)
+            {
+                return;
+            }
+
+            _loading = true;
+            districtBox.ItemsSource = city.Districts;
+            districtBox.SelectedIndex = 0;
+            _loading = false;
+
+            settings.RegionCity = city.Display;
+            settings.RegionDistrict = city.Districts[0].Display;
+            settings.Save();
+            PluginLog.Write("地区改为「" + city.Display + "」，正在刷新");
+            Reselect();
+        };
+        districtBox.SelectionChanged += (_, _) =>
+        {
+            if (_loading || districtBox.SelectedItem is not DistrictOption district)
+            {
+                return;
+            }
+
+            settings.RegionDistrict = district.Display;
+            settings.Save();
+            Reselect();
+        };
+
+        var regionRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        regionRow.Children.Add(cityBox);
+        regionRow.Children.Add(districtBox);
+        root.Children.Add(Row("地区", "先选城市再选区；区选「全市」就是整个城市。选「不限地区」显示全国。",
+            regionRow));
+
+        root.Children.Add(Row("再按经纬度距离过滤",
+            "开启后只保留你所在位置附近若干公里内发布的预警，适合关键字命中太宽的情况。",
+            Toggle(settings.UseGeoFilter, v => { settings.UseGeoFilter = v; settings.Save(); })));
+
+        var lat = Num((decimal)settings.Latitude, -90, 90, 0.0001m, "0.####", 120, v =>
+        {
+            settings.Latitude = (double)v;
+            settings.Save();
+        });
+        root.Children.Add(Row("纬度", "例如上海约 31.23。", lat));
+
+        var lon = Num((decimal)settings.Longitude, -180, 180, 0.0001m, "0.####", 120, v =>
+        {
+            settings.Longitude = (double)v;
+            settings.Save();
+        });
+        root.Children.Add(Row("经度", "例如上海约 121.47。", lon));
+
+        var radius = Num(settings.RadiusKm, 1, 500, 1, "0", 120, v =>
+        {
+            settings.RadiusKm = (int)v;
+            settings.Save();
+        });
+        root.Children.Add(Row("半径（公里）", "距离过滤的范围，默认 40 公里。", radius));
+
+        root.Children.Add(SectionTitle("显示"));
+
+        var colorBox = new ComboBox
+        {
+            ItemsSource = new List<ColorOption>
+            {
+                new(TextColorMode.Level),
+                new(TextColorMode.Red),
+                new(TextColorMode.Yellow)
+            },
+            SelectedIndex = settings.TextColor switch
+            {
+                "Red" => 1,
+                "Yellow" => 2,
+                _ => 0
+            },
+            Width = 260,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        colorBox.SelectionChanged += (_, _) =>
+        {
+            if (_loading) return;
+            if (colorBox.SelectedItem is ColorOption option)
+            {
+                settings.TextColor = option.Mode.ToString();
+                settings.Save();
+            }
+        };
+        root.Children.Add(Row("文字颜色",
+            "按等级时红橙黄蓝各用各的颜色；也可以固定成红色或黄色，看板上更醒目。",
+            colorBox));
+
+        var fontSize = Num((decimal)settings.FontSize, 10, 40, 1, "0", 120, v =>
+        {
+            settings.FontSize = (double)v;
+            settings.Save();
+        });
+        root.Children.Add(Row("字体大小", "预警正文的字号，默认 16，和主界面其他组件保持一致。", fontSize));
+
+        var maxItems = Num(settings.MaxItems, 1, 6, 1, "0", 120, v =>
+        {
+            settings.MaxItems = (int)v;
+            settings.Save();
+        });
+        root.Children.Add(Row("同时轮播几条", "命中的预警按等级排序后轮播显示，默认 3 条。", maxItems));
+
+        root.Children.Add(Row("显示发布地区", "在预警后面带上「· 上海市浦东新区」这样的地区名。",
+            Toggle(settings.ShowArea, v => { settings.ShowArea = v; settings.Save(); })));
+
+        root.Children.Add(Row("无预警时隐藏组件", "关闭时没有预警会显示一行灰色「无预警」；打开则整段不显示。",
+            Toggle(settings.HideWhenNone, v => { settings.HideWhenNone = v; settings.Save(); })));
+
+        root.Children.Add(Row("新预警时弹提醒", "检测到本地新预警时，额外弹一次 ClassIsland 原生提醒。",
+            Toggle(settings.NativeNotify, v => { settings.NativeNotify = v; settings.Save(); })));
+
+        root.Children.Add(Row("自动放进主界面", "主界面里没有这个组件时自动插入到第一行，重启后生效。",
+            Toggle(settings.AutoInsertComponent, v => { settings.AutoInsertComponent = v; settings.Save(); })));
+
+        root.Children.Add(SectionTitle("地震"));
+
+        root.Children.Add(Row("显示地震信息",
+            "从中国地震台网的公开目录读取，按时间窗、震级、距离三个条件筛；颜色按震级：≥6 红、≥5 橙、≥4 黄、其余蓝。",
+            Toggle(settings.UseQuake, v =>
+            {
+                settings.UseQuake = v;
+                settings.Save();
+                _ = WarningService.Instance?.RefreshAsync(false);
+            })));
+
+        var quakeMagnitude = Num((decimal)settings.QuakeMinMagnitude, 1, 9, 0.1m, "0.0", 120, v =>
+        {
+            settings.QuakeMinMagnitude = (double)v;
+            settings.Save();
+        });
+        root.Children.Add(Row("最低震级", "默认 3.0，低于这个震级不显示。", quakeMagnitude));
+
+        var quakeWindow = Num(settings.QuakeWindowMinutes, 5, 720, 5, "0", 120, v =>
+        {
+            settings.QuakeWindowMinutes = (int)v;
+            settings.Save();
+        });
+        root.Children.Add(Row("时间窗（分钟）", "只显示最近这么多分钟内发生的地震，默认 30。", quakeWindow));
+
+        var quakeRadius = Num(settings.QuakeRadiusKm, 50, 3000, 50, "0", 120, v =>
+        {
+            settings.QuakeRadiusKm = (int)v;
+            settings.Save();
+        });
+        root.Children.Add(Row("距离半径（公里）",
+            "以上面的经纬度为准，默认 500 公里内；想看全国就调大。", quakeRadius));
+
+        root.Children.Add(Row("地震波到达倒计时",
+            "用中国地震预警网（手机厂商系统级地震预警的同一数据源）算出「预计 N 秒后到达」，没有预警序列时自动退回中国地震台网目录。",
+            Toggle(settings.UseEew, v =>
+            {
+                settings.UseEew = v;
+                settings.Save();
+                WarningService.Instance?.Restart();
+                _ = WarningService.Instance?.RefreshAsync(false);
+            })));
+
+        var quakePoll = Num(settings.QuakePollSeconds, 5, 300, 5, "0", 120, v =>
+        {
+            settings.QuakePollSeconds = (int)v;
+            settings.Save();
+            WarningService.Instance?.Restart();
+        });
+        root.Children.Add(Row("地震轮询间隔（秒）",
+            "只影响地震，默认 5 秒；倒计时只在震后几十秒内有效，慢一点会错过。气象等其他预警仍按下面的刷新间隔。", quakePoll));
+
+        root.Children.Add(SectionTitle("更多类型"));
+
+        root.Children.Add(Row("台风",
+            "只显示中央气象台预报路径经过本区域的台风，形如「台风 查帕卡（2632）」；不经过就不显示。",
+            Toggle(settings.UseTyphoon, v => { settings.UseTyphoon = v; settings.Save(); })));
+
+        var typhoonRadius = Num(settings.TyphoonRadiusKm, 50, 3000, 50, "0", 120, v =>
+        {
+            settings.TyphoonRadiusKm = (int)v;
+            settings.Save();
+        });
+        root.Children.Add(Row("台风路径半径（公里）",
+            "预报点离本地最近距离在半径内才显示，默认 500 公里。", typhoonRadius));
+
+        root.Children.Add(Row("地质灾害气象风险预警",
+            "中央气象台每日发布的图文预警，按预警色显示；只保留和所选城市相关的，没有就不显示。",
+            Toggle(settings.UseGeohazard, v => { settings.UseGeohazard = v; settings.Save(); })));
+
+        var geohazardAge = Num(settings.GeohazardMaxAgeDays, 1, 30, 1, "0", 120, v =>
+        {
+            settings.GeohazardMaxAgeDays = (int)v;
+            settings.Save();
+        });
+        root.Children.Add(Row("地质灾害有效期（天）",
+            "预警稿发布超过这么多天就当过期不显示，默认 7 天。", geohazardAge));
+
+        root.Children.Add(Row("空气重污染",
+            "按上面的经纬度取实时 PM2.5，达到阈值才显示，形如「空气 PM2.5 168 · 上海市」。",
+            Toggle(settings.UseAirQuality, v => { settings.UseAirQuality = v; settings.Save(); })));
+
+        var airThreshold = Num(settings.AirPm25Threshold, 10, 500, 10, "0", 120, v =>
+        {
+            settings.AirPm25Threshold = (int)v;
+            settings.Save();
+        });
+        root.Children.Add(Row("PM2.5 阈值",
+            "默认 150（国内重度污染起点）；调到 115 会连中度污染一起报。", airThreshold));
+
+        root.Children.Add(SectionTitle("数据"));
+
+        var interval = Num(settings.RefreshSeconds, 60, 3600, 30, "0", 120, v =>
+        {
+            settings.RefreshSeconds = (int)v;
+            settings.Save();
+            WarningService.Instance?.Restart();
+        });
+        root.Children.Add(Row("刷新间隔（秒）",
+            "默认 300 秒。接口返回全国预警，太频繁没必要，也对数据源不友好。", interval));
+
+        var url = new TextBox
+        {
+            Text = settings.ProviderUrl,
+            Width = 380,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        url.TextChanged += (_, _) =>
+        {
+            if (_loading) return;
+            settings.ProviderUrl = url.Text ?? "";
+            settings.Save();
+        };
+        root.Children.Add(Row("天气网接口地址",
+            "备用源地址，只在数据源选「中国天气网」或应急广播不通时用到。", url));
+
+        root.Children.Add(SectionTitle("自检"));
+
+        var status = new TextBlock
+        {
+            Text = "",
+            FontSize = 13,
+            Opacity = 0.75,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 8, 0, 0)
+        };
+
+        var testNames = new[] { "气象预警（原文）", "地震", "台风（带预测）", "地质灾害", "空气重污染" };
+        var testBox = new ComboBox
+        {
+            ItemsSource = testNames,
+            SelectedIndex = 0,
+            Width = 170,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var testButton = new Button
+        {
+            Content = "发送测试",
+            Padding = new Thickness(16, 6),
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        testButton.Click += (_, _) =>
+        {
+            var index = Math.Clamp(testBox.SelectedIndex, 0, testNames.Length - 1);
+            var item = BuildTestWarning(index);
+            WarningService.Instance?.InjectTest(item);
+            WarningNotificationProvider.Instance?.ShowFor(item);
+            status.Text = $"已发送测试：{item.ShortText}。组件会显示这条，下一次刷新自动恢复真实预警。";
+        };
+
+        var testPanel = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        testPanel.Children.Add(testBox);
+        testPanel.Children.Add(testButton);
+        root.Children.Add(Row("发送测试",
+            "弹出一条模拟预警，标题和正文都用原文样例；用来检查配色、轮播和原生提醒，不影响真实数据。",
+            testPanel));
+
+        var refreshButton = new Button
+        {
+            Content = "立即刷新",
+            Padding = new Thickness(16, 6),
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        refreshButton.Click += async (_, _) =>
+        {
+            status.Text = "刷新中…";
+            var svc = WarningService.Instance;
+            if (svc == null)
+            {
+                status.Text = "预警服务还没启动，重启 ClassIsland 试试。";
+                return;
+            }
+
+            var (ok, message) = await svc.RefreshAsync(true);
+            status.Text = ok
+                ? "刷新成功：" + message + "。上次刷新 " + (WarningService.LastRefresh?.ToString("HH:mm:ss") ?? "-")
+                : "刷新失败：" + message;
+        };
+
+        root.Children.Add(Row("立即刷新", "手动拉一次，验证地区设置和数据源是否正常。", refreshButton));
+        root.Children.Add(status);
+
+        _loading = false;
+        Content = new ScrollViewer
+        {
+            Content = root,
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
+        };
+    }
+
+    /// <summary>设置页「发送测试」用的样例条目，文案按真实发布格式写。</summary>
+    private static WarningItem BuildTestWarning(int index) => index switch
+    {
+        1 => WarningItem.FromQuake("test-quake", "上海市浦东新区", 4.2, "2026-12-19 10:00", 31.2304, 121.4737, "12秒"),
+        2 => WarningItem.FromTyphoon("测试台风", "9999", "测试用示例", "预计24小时超强台风 距320公里", WarningLevel.Red),
+        3 => WarningItem.FromGeohazard("海南东南部部分地区", WarningLevel.Yellow, "地质灾害气象风险预警",
+            "自然资源部与中国气象局2026年12月18日18时联合发布地质灾害气象风险预警：预计，12月18日20时至19日20时，海南东南部部分地区发生地质灾害的气象风险较高（黄色预警）。"),
+        4 => WarningItem.FromAir(168, "上海市浦东新区"),
+        _ => new WarningItem
+        {
+            Id = "test-weather",
+            Category = "weather",
+            Kind = "大风",
+            Title = "上海市浦东新区发布大风蓝色预警。",
+            Area = "上海市浦东新区",
+            Summary = "上海市浦东新区气象台2026年12月19日10时00分发布大风蓝色预警信号：预计未来12小时内，浦东新区可能出现6级以上大风，请注意防范。",
+            Level = WarningLevel.Blue
+        }
+    };
+
+    private static TextBlock SectionTitle(string text) => new()
+    {
+        Text = text,
+        FontSize = 17,
+        FontWeight = FontWeight.SemiBold,
+        Margin = new Thickness(0, 20, 0, 4)
+    };
+
+    private static Border Row(string title, string description, Control right)
+    {
+        var left = new StackPanel
+        {
+            Spacing = 3,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        left.Children.Add(new TextBlock { Text = title, FontSize = 15 });
+        left.Children.Add(new TextBlock
+        {
+            Text = description,
+            FontSize = 12,
+            Opacity = 0.62,
+            TextWrapping = TextWrapping.Wrap
+        });
+
+        right.VerticalAlignment = VerticalAlignment.Center;
+        right.Margin = new Thickness(16, 0, 0, 0);
+
+        var grid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto")
+        };
+        Grid.SetColumn(left, 0);
+        Grid.SetColumn(right, 1);
+        grid.Children.Add(left);
+        grid.Children.Add(right);
+
+        return new Border
+        {
+            Child = grid,
+            Padding = new Thickness(0, 12),
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            BorderBrush = Divider
+        };
+    }
+
+    private NumericUpDown Num(decimal value, double min, double max, decimal step, string format, double width,
+        Action<decimal> onChanged)
+    {
+        var box = new NumericUpDown
+        {
+            Minimum = (decimal)min,
+            Maximum = (decimal)max,
+            Increment = step,
+            FormatString = format,
+            Value = value,
+            Width = width
+        };
+        box.ValueChanged += (_, e) =>
+        {
+            if (_loading) return;
+            onChanged(e.NewValue ?? value);
+        };
+        return box;
+    }
+
+    private static ToggleSwitch Toggle(bool value, Action<bool> onChanged)
+    {
+        var state = value;
+        var box = new ToggleSwitch
+        {
+            IsChecked = value,
+            OnContent = null,
+            OffContent = null,
+            VerticalAlignment = VerticalAlignment.Center,
+            MinWidth = 0
+        };
+        // 只在用户真的改了状态时才写配置
+        box.IsCheckedChanged += (_, _) =>
+        {
+            var current = box.IsChecked == true;
+            if (current == state)
+            {
+                return;
+            }
+
+            state = current;
+            onChanged(current);
+        };
+        return box;
+    }
+}
