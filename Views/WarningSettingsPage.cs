@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using ClassIsland.Core.Abstractions.Controls;
 using ClassIsland.Core.Attributes;
 using ClassIsland.Core.Enums.SettingsWindow;
@@ -27,6 +28,29 @@ public class WarningSettingsPage : SettingsPageBase
     private static readonly IBrush Divider = new SolidColorBrush(Color.Parse("#22808080"));
     private bool _loading;
 
+    private static string PluginVersion =>
+        typeof(WarningSettingsPage).Assembly.GetName().Version is { } v ? v.ToString(3) : "1.0.0";
+
+    /// <summary>读包内的 icon.png 作为设置页页头图标；文件缺失时静默跳过。</summary>
+    private static Bitmap? TryLoadLogo()
+    {
+        try
+        {
+            var path = System.IO.Path.Combine(AppContext.BaseDirectory, "icon.png");
+            if (!System.IO.File.Exists(path))
+            {
+                return null;
+            }
+
+            using var stream = System.IO.File.OpenRead(path);
+            return new Bitmap(stream);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public WarningSettingsPage()
     {
         var settings = PluginSettings.Current;
@@ -40,19 +64,49 @@ public class WarningSettingsPage : SettingsPageBase
             HorizontalAlignment = HorizontalAlignment.Left
         };
 
-        root.Children.Add(new TextBlock
+        var header = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 14,
+            Margin = new Thickness(0, 0, 0, 4)
+        };
+
+        // 插件图标：和 ClassIsland 插件列表里那一格用的是同一张图（包内 icon.png）。
+        var logo = TryLoadLogo();
+        if (logo != null)
+        {
+            header.Children.Add(new Image
+            {
+                Source = logo,
+                Width = 52,
+                Height = 52,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+        }
+
+        var titles = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+        titles.Children.Add(new TextBlock
         {
             Text = "国家预警",
             FontSize = 24,
             FontWeight = FontWeight.SemiBold
         });
+        titles.Children.Add(new TextBlock
+        {
+            Text = "WarningIsland · v" + PluginVersion + " · ClassIsland 插件",
+            FontSize = 12.5,
+            Opacity = 0.6
+        });
+        header.Children.Add(titles);
+        root.Children.Add(header);
+
         root.Children.Add(new TextBlock
         {
-            Text = "从中国气象局的公开预警接口读取本地气象预警信号，按等级配色显示在主界面组件上。只读取公开页面，不修改任何第三方程序。",
+            Text = "数据来自国家应急广播与中国天气网的公开接口（默认「自动」，哪边有命中用哪边），叠加中国地震预警网、中央气象台台风网与地质灾害栏目。只读取公开页面，不修改任何第三方程序。",
             FontSize = 13,
             Opacity = 0.7,
             TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 6, 0, 8)
+            Margin = new Thickness(0, 10, 0, 8)
         });
 
         root.Children.Add(SectionTitle("数据源"));

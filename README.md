@@ -95,6 +95,10 @@
 - 非官方工具，不代表气象部门、地震部门或中央广播电视总台；界面与说明中不做「官方」表述
 - 默认 300 秒一次的低频拉取，避免对数据源造成压力
 
+## 宣传图
+
+<img src="art/poster.png" alt="WarningIsland 宣传图">
+
 ## 依赖
 
 - ClassIsland.PluginSdk 2.1.0.1
