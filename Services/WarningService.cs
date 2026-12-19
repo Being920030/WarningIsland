@@ -361,22 +361,65 @@ public sealed class WarningService
     {
         var result = new List<WarningItem>();
 
-        for (var page = 1; page <= 2; page++)
+        // 预警条目会随天气过程大幅增长：12 月一次寒潮就有 300 条以上，
+        // 上海这类东部地区的条目可能落在第 3 页之后，只翻 2 页会漏成「无预警」。
+        const int maxPages = 10;
+
+        for (var page = 1; page <= maxPages; page++)
         {
+            if (page > 1)
+            {
+                // 接口对连续翻页会 429，间隔放宽一点，配合下面的退避重试。
+                await Task.Delay(400).ConfigureAwait(false);
+            }
+
             var body = "{\"from\":\"home\",\"keyword\":\"\",\"province\":\"\",\"city\":\"\",\"level\":\"\"," +
                        "\"starttime\":\"\",\"endtime\":\"\",\"page\":" + page + ",\"size\":100}";
 
-            using var request = new HttpRequestMessage(HttpMethod.Post, CmgUrl)
+            string? text = null;
+            for (var attempt = 0; attempt < 3; attempt++)
             {
-                Content = new StringContent(body, Encoding.UTF8, "application/json")
-            };
-            request.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
-            request.Headers.TryAddWithoutValidation("Referer", "http://www.cneb.gov.cn/yjxx/");
-            request.Headers.TryAddWithoutValidation("Origin", "http://www.cneb.gov.cn");
+                if (attempt > 0)
+                {
+                    await Task.Delay(1200 * attempt).ConfigureAwait(false);
+                }
 
-            using var response = await Client.SendAsync(request).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-            var text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                using var request = new HttpRequestMessage(HttpMethod.Post, CmgUrl)
+                {
+                    Content = new StringContent(body, Encoding.UTF8, "application/json")
+                };
+                request.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
+                request.Headers.TryAddWithoutValidation("Referer", "http://www.cneb.gov.cn/yjxx/");
+                request.Headers.TryAddWithoutValidation("Origin", "http://www.cneb.gov.cn");
+
+                try
+                {
+                    using var response = await Client.SendAsync(request).ConfigureAwait(false);
+                    if (response.IsSuccessStatusCode)
+                    {
+                        text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                        break;
+                    }
+
+                    if ((int)response.StatusCode == 429 && attempt < 2)
+                    {
+                        PluginLog.Write($"应急广播第 {page} 页被限流，退避重试");
+                        continue;
+                    }
+
+                    PluginLog.Write($"应急广播第 {page} 页返回 {(int)response.StatusCode}，停止翻页");
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    PluginLog.Write($"应急广播第 {page} 页请求失败（第 {attempt + 1} 次）：{ex.Message}");
+                }
+            }
+
+            if (string.IsNullOrEmpty(text))
+            {
+                break;
+            }
 
             using var doc = JsonDocument.Parse(text);
             if (!doc.RootElement.TryGetProperty("datas", out var array) || array.ValueKind != JsonValueKind.Array)
