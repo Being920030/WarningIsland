@@ -12,8 +12,11 @@ public sealed class PluginSettings
 
     public static PluginSettings Current { get; private set; } = new();
 
-    /// <summary>数据源：cmg（国家应急广播）/ weather（中国天气网）。</summary>
-    public string Source { get; set; } = "cmg";
+    /// <summary>数据源：auto（自动，谁有预警用谁）/ cmg（国家应急广播）/ weather（中国天气网）。</summary>
+    public string Source { get; set; } = "auto";
+
+    /// <summary>旧版本只有 cmg/weather 两档，首次加载搬到「自动」。</summary>
+    public bool SourceMigrated { get; set; }
 
     /// <summary>数据源地址（中国气象局公开预警接口，作备用）。</summary>
     public string ProviderUrl { get; set; } = "http://product.weather.com.cn/alarm/grepalarm_cn.php";
@@ -125,6 +128,17 @@ public sealed class PluginSettings
                     if (string.IsNullOrWhiteSpace(loaded.TextColor))
                     {
                         loaded.TextColor = "Level";
+                    }
+
+                    // 旧版本默认就是 cmg，没有「自动」这一档，首次加载升级到 auto。
+                    if (!loaded.SourceMigrated)
+                    {
+                        loaded.SourceMigrated = true;
+                        if (string.IsNullOrWhiteSpace(loaded.Source) ||
+                            string.Equals(loaded.Source, "cmg", StringComparison.OrdinalIgnoreCase))
+                        {
+                            loaded.Source = "auto";
+                        }
                     }
 
                     // 旧配置只有 RegionKeyword（如「上海」「浦东」），一次性搬进两级选项。

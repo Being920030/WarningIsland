@@ -246,8 +246,9 @@ public static class SourceCatalog
 {
     public static readonly IReadOnlyList<SourceOption> All = new List<SourceOption>
     {
-        new("cmg", "国家应急广播（推荐）"),
-        new("weather", "中国天气网")
+        new("auto", "自动（推荐）"),
+        new("cmg", "只用国家应急广播"),
+        new("weather", "只用中国天气网")
     };
 
     public static SourceOption Find(string? value)

@@ -77,7 +77,7 @@ public class WarningSettingsPage : SettingsPageBase
             _ = WarningService.Instance?.RefreshAsync(false);
         };
         root.Children.Add(Row("预警数据源",
-            "国家应急广播（CMG）条数更全，还带类型等级和正文；中国天气网留作备用，应急广播不通时也会自动回退。",
+            "自动：两边的预警都拉一遍，哪边命中你选的地区就用哪边；两边都有时以国家应急广播为主、中国天气网补充。",
             sourceBox));
 
         root.Children.Add(SectionTitle("地区"));
@@ -342,7 +342,7 @@ public class WarningSettingsPage : SettingsPageBase
             settings.Save();
         };
         root.Children.Add(Row("天气网接口地址",
-            "备用源地址，只在数据源选「中国天气网」或应急广播不通时用到。", url));
+            "自动模式和「只用中国天气网」都会请求这个地址，一般不用改。", url));
 
         root.Children.Add(SectionTitle("自检"));
 

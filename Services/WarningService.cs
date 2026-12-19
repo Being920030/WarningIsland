@@ -13,11 +13,13 @@ using WarningIsland.Models;
 namespace WarningIsland.Services;
 
 /// <summary>
-/// 拉预警数据：默认走国家应急广播（CMG）的公开接口，失败回退中国天气网；
+/// 拉预警数据：默认走「自动」——国家应急广播（CMG）和中国天气网都拉一遍，
+/// 哪边有命中就用哪边；两边都有就以应急广播为主、天气网补缺。
 /// 另外可选叠加中国地震台网的地震目录。解析、过滤后广播给主界面组件。
 /// </summary>
 public sealed class WarningService
 {
+    public const string SourceAuto = "auto";
     public const string SourceCmg = "cmg";
     public const string SourceWeather = "weather";
 
@@ -192,20 +194,76 @@ public sealed class WarningService
 
         try
         {
-            var source = (_settings.Source ?? SourceCmg).Trim().ToLowerInvariant();
+            var source = (_settings.Source ?? SourceAuto).Trim().ToLowerInvariant();
             var weather = new List<WarningItem>();
-            var sourceName = "国家应急广播";
+            var sourceName = "自动";
+            List<WarningItem> matched;
 
             if (source == SourceWeather)
             {
                 sourceName = "中国天气网";
                 weather = await FetchWeatherAsync().ConfigureAwait(false);
+                matched = Filter(weather, true);
+            }
+            else if (source == SourceAuto)
+            {
+                // 自动：两边都拉，各自按地区过滤；一边有、另一边没有就用有的一边
+                async Task<List<WarningItem>> SafeFetchAsync(Func<Task<List<WarningItem>>> fetch, string label)
+                {
+                    try
+                    {
+                        return await fetch().ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        PluginLog.Write("自动模式：" + label + "失败 " + ex.Message);
+                        return new List<WarningItem>();
+                    }
+                }
+
+                var cmgTask = SafeFetchAsync(FetchCmgAsync, "国家应急广播");
+                var wxTask = SafeFetchAsync(FetchWeatherAsync, "中国天气网");
+                await Task.WhenAll(cmgTask, wxTask).ConfigureAwait(false);
+
+                var cmgAll = cmgTask.Result;
+                var wxAll = wxTask.Result;
+                weather = cmgAll.Concat(wxAll).ToList();
+
+                var cmgMatched = Filter(cmgAll, true);
+                var wxMatched = Filter(wxAll, true);
+
+                if (cmgMatched.Count == 0 && wxMatched.Count > 0)
+                {
+                    matched = wxMatched;
+                    sourceName = "自动 · 中国天气网";
+                }
+                else if (wxMatched.Count == 0 && cmgMatched.Count > 0)
+                {
+                    matched = cmgMatched;
+                    sourceName = "自动 · 国家应急广播";
+                }
+                else
+                {
+                    // 两边都有：以应急广播为主，天气网只补它没有的条目
+                    var seen = new HashSet<string>(cmgMatched.Select(w => w.ShortText), StringComparer.Ordinal);
+                    matched = new List<WarningItem>(cmgMatched);
+                    foreach (var w in wxMatched)
+                    {
+                        if (seen.Add(w.ShortText))
+                        {
+                            matched.Add(w);
+                        }
+                    }
+
+                    sourceName = $"自动 · 应急广播 {cmgMatched.Count} / 天气网 {wxMatched.Count}";
+                }
             }
             else
             {
                 try
                 {
                     weather = await FetchCmgAsync().ConfigureAwait(false);
+                    sourceName = "国家应急广播";
                 }
                 catch (Exception ex)
                 {
@@ -213,9 +271,9 @@ public sealed class WarningService
                     sourceName = "中国天气网";
                     weather = await FetchWeatherAsync().ConfigureAwait(false);
                 }
-            }
 
-            var matched = Filter(weather, true);
+                matched = Filter(weather, true);
+            }
 
             var quakes = new List<WarningItem>();
             if (_settings.UseQuake)
