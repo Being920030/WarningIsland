@@ -4,7 +4,7 @@ name: 国家预警
 description: 从国家应急广播与中国气象局公开预警接口拉取本地预警（气象、台风、地质灾害），叠加地震预警与空气质量，在 ClassIsland 主界面按等级配色显示。
 entranceAssembly: "WarningIsland.dll"
 url: https://github.com/Being920030/WarningIsland
-version: 1.0.0.2
+version: 1.0.0.3
 apiVersion: 2.0.0.0
 author: Being
 

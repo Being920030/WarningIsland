@@ -1,0 +1,126 @@
+using System;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using ClassIsland.Core.Abstractions.Controls;
+using ClassIsland.Core.Attributes;
+using ClassIsland.Core.Controls;
+using ClassIsland.Core.Icons;
+using WarningIsland.Models;
+using WarningIsland.Services;
+
+namespace WarningIsland.Controls;
+
+/// <summary>
+/// 主界面上的「U 盘下课提醒」组件：只在课间（下课休息时段）显示一行
+/// 「下课时请注意拔下 U 盘」，上课与放学后自动隐藏，不占位置。
+/// </summary>
+[ComponentInfo(
+    UsbReminderComponentIds.ComponentId,
+    "U 盘下课提醒",
+    "\ue7ba",
+    "只在下课时显示「下课时请注意拔下 U 盘」，上课和放学后自动隐藏。")]
+public class UsbReminderComponent : ComponentBase<UsbReminderSettings>
+{
+    private static readonly IBrush TextBrush = new SolidColorBrush(Color.Parse("#FFB8860B"));
+
+    private readonly IconText _icon;
+    private readonly TextBlock _text;
+    private readonly DispatcherTimer _tick;
+
+    private static UsbReminderComponent? _instance;
+    private DateTime _forceUntil;
+
+    public UsbReminderComponent()
+    {
+        _instance = this;
+        _icon = new IconText
+        {
+            Glyph = FluentIcons.WarningFilled,
+            FontSize = 16,
+            Margin = new Thickness(0, 0, 7, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = TextBrush
+        };
+
+        _text = new TextBlock
+        {
+            Text = "下课时请注意拔下 U 盘",
+            VerticalAlignment = VerticalAlignment.Center,
+            FontSize = 20,
+            FontWeight = FontWeight.SemiBold,
+            Foreground = TextBrush,
+            TextWrapping = TextWrapping.NoWrap
+        };
+
+        var panel = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        panel.Children.Add(_icon);
+        panel.Children.Add(_text);
+
+        Content = new Border
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = panel
+        };
+
+        _tick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        _tick.Tick += (_, _) => Apply();
+
+        Apply();
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        LessonStateService.Instance?.Refresh();
+        Apply();
+        _tick.Start();
+        PluginLog.Write("U 盘下课提醒组件已挂到主界面，当前课间 " +
+                        (LessonStateService.Instance?.IsBreaking == true ? "是" : "否"));
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        _tick.Stop();
+        if (ReferenceEquals(_instance, this))
+        {
+            _instance = null;
+        }
+    }
+
+    /// <summary>设置页「预览」用：不管课程表，先显示一段时间，方便检查样式。</summary>
+    public static void Preview(double seconds = 10)
+    {
+        if (_instance is null)
+        {
+            PluginLog.Write("预览下课提醒：主界面上还没有这个组件");
+            return;
+        }
+
+        _instance._forceUntil = DateTime.Now.AddSeconds(seconds);
+        _instance.Apply();
+    }
+
+    /// <summary>只在课间露面；上课、放学后整个组件隐藏。</summary>
+    private void Apply()
+    {
+        var show = LessonStateService.Instance?.IsBreaking == true || DateTime.Now < _forceUntil;
+        if (IsVisible != show)
+        {
+            IsVisible = show;
+        }
+    }
+}
+
+/// <summary>组件 ID 常量，注册和测试都从这里取。</summary>
+public static class UsbReminderComponentIds
+{
+    public const string ComponentId = "6A1D2E74-58C3-4B90-9F21-77E4C0B5A8D2";
+}

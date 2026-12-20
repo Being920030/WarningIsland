@@ -26,12 +26,14 @@ public class WarningNotificationProvider : NotificationProviderBase
     private readonly ComponentInjector _injector;
     private readonly UsbWatchService _usb;
 
-    public WarningNotificationProvider(PluginSettings settings, IComponentsService components, UsbWatchService usb)
+    public WarningNotificationProvider(PluginSettings settings, IComponentsService components, UsbWatchService usb,
+        LessonStateService lessons)
     {
         Instance = this;
         _settings = settings;
         _injector = new ComponentInjector(components);
         _usb = usb;
+        _ = lessons; // 提前建起来，组件要读它的课间状态
         PluginLog.Write("预警处理入口已创建");
 
         WarningService.NewWarnings += OnNewWarnings;

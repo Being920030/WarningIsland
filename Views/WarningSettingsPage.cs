@@ -445,6 +445,21 @@ public class WarningSettingsPage : SettingsPageBase
                 WarningNotificationProvider.Instance?.SyncUsb();
             })));
 
+        var previewReminder = new Button
+        {
+            Content = "预览 10 秒",
+            Padding = new Thickness(18, 6)
+        };
+        previewReminder.Click += (_, _) =>
+        {
+            Controls.UsbReminderComponent.Preview(10);
+            status.Text = "已让「U 盘下课提醒」组件显示 10 秒，没看到就先把组件加进主界面。";
+        };
+        root.Children.Add(Row("U 盘下课提醒（文本组件）",
+            "只在下课（课间）显示一行「下课时请注意拔下 U 盘」，上课与放学后自动隐藏、不占位置。" +
+            "用法：主界面「添加组件」里选「U 盘下课提醒」。",
+            previewReminder));
+
         _loading = false;
         Content = new ScrollViewer
         {

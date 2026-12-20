@@ -25,8 +25,10 @@ public class Plugin : PluginBase
 
         services.AddSingleton(settings);
         services.AddSingleton<UsbWatchService>();
+        services.AddSingleton<LessonStateService>();
         services.AddNotificationProvider<WarningNotificationProvider>();
         services.AddComponent<Controls.WarningComponent, Models.WarningSettings>();
+        services.AddComponent<Controls.UsbReminderComponent, Models.UsbReminderSettings>();
         services.AddSettingsPage<Views.WarningSettingsPage>();
 
         try
