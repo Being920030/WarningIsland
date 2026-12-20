@@ -46,6 +46,9 @@ public sealed class WarningItem
     /// </summary>
     public string PublishName { get; init; } = "";
 
+    /// <summary>发布机构（如「浦东新区气象台」「上海市气象台」「茂名市气象台」），从原文里取。</summary>
+    public string Publisher { get; init; } = "";
+
     public string LevelText => Level switch
     {
         WarningLevel.Red => "红色",
@@ -75,6 +78,55 @@ public sealed class WarningItem
     /// <summary>从发布原文里取预警名：「……发布中心城区低温蓝色预警[Ⅳ级/一般]」→「中心城区低温」。</summary>
     private static readonly Regex PublishNamePattern =
         new(@"发布\s*(?<name>[^：:\[\]（）()，。]{2,24}?)(?:红色|橙色|黄色|蓝色)预警", RegexOptions.Compiled);
+
+    /// <summary>发布机构：原文里的「××气象台」「××气象局」「××预警信息发布中心」等。</summary>
+    private static readonly Regex PublisherPattern = new(
+        @"(?<org>[\u4e00-\u9fa5]{2,24}?(?:气象台|气象局|气象服务中心|预警信息发布中心|应急管理局|应急管理厅|海洋预报台|水文局|生态环境局|环境监测中心))",
+        RegexOptions.Compiled);
+
+    /// <summary>机构名与「发布」之间的日期时间、动词，拼标题前去掉。</summary>
+    private static readonly Regex PublisherNoise = new(
+        @"(\d{4}年)?(\d{1,2}月)?\d{1,2}日(\d{1,2}时(\d{1,2}分)?)?|\d{1,2}时(\d{1,2}分)?|\d{1,2}分|继续发布|继续|再次发布|再次|联合发布|联合|决定于|决定|同时|已于|已|将|于",
+        RegexOptions.Compiled);
+
+    /// <summary>取发布机构：先看「发布」之前那段（去掉时间与动词），取不到再按「××气象台」这类后缀找。</summary>
+    private static string ParsePublisher(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return "";
+        }
+
+        try
+        {
+            var idx = text.IndexOf("发布", StringComparison.Ordinal);
+            if (idx > 3)
+            {
+                var head = text.Substring(0, idx).Trim().TrimStart('[', '【', ' ');
+                head = PublisherNoise.Replace(head, "").Trim('，', '。', '、', '：', ' ');
+                if (head.Length is >= 4 and <= 30 &&
+                    (head.Contains("台", StringComparison.Ordinal) ||
+                     head.Contains("局", StringComparison.Ordinal) ||
+                     head.Contains("中心", StringComparison.Ordinal) ||
+                     head.Contains("部", StringComparison.Ordinal)))
+                {
+                    return head;
+                }
+            }
+
+            var m = PublisherPattern.Match(text);
+            if (m.Success)
+            {
+                return m.Groups["org"].Value.Trim();
+            }
+        }
+        catch
+        {
+            // 忽略
+        }
+
+        return "";
+    }
 
     /// <summary>把中国天气网返回的一行数据转成预警对象。</summary>
     public static WarningItem FromRow(string area, string detail, string lon, string lat, string id, string title)
@@ -136,7 +188,7 @@ public sealed class WarningItem
             // 忽略
         }
 
-        // 发布原文（docabstract）里带「发布××蓝色预警[Ⅳ级/一般]：…」，取其中的预警名
+        // 发布原文（docabstract）里带「发布××蓝色预警[Ⅳ级/一般]：…」，取预警名与发布机构
         var publishName = "";
         if (!string.IsNullOrWhiteSpace(summary))
         {
@@ -154,6 +206,8 @@ public sealed class WarningItem
             }
         }
 
+        var publisher = ParsePublisher(summary);
+
         double.TryParse(lon, out var x);
         double.TryParse(lat, out var y);
 
@@ -167,6 +221,7 @@ public sealed class WarningItem
             Level = level,
             Kind = kind,
             PublishName = publishName,
+            Publisher = publisher,
             Longitude = x,
             Latitude = y
         };
@@ -231,6 +286,7 @@ public sealed class WarningItem
             Area = area,
             Title = text,
             Summary = summary,
+            Publisher = ParsePublisher(string.IsNullOrWhiteSpace(summary) ? text : summary),
             Level = level
         };
     }
