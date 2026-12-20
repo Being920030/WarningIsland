@@ -6,6 +6,7 @@ using ClassIsland.Core.Abstractions.Services.NotificationProviders;
 using ClassIsland.Core.Attributes;
 using ClassIsland.Core.Models.Notification;
 using WarningIsland.Models;
+using WarningIsland.Views;
 
 namespace WarningIsland.Services;
 
@@ -96,26 +97,13 @@ public class WarningNotificationProvider : NotificationProviderBase
         var suffix = string.IsNullOrWhiteSpace(drives) ? "" : "（" + drives.Trim() + "）";
         var title = (inserted ? "U盘已插入" : "U盘已拔出") + suffix;
         var body = inserted
-            ? "请注意黑板的推拉，防止 U 盘和白板插口损坏；请小心操作，避免损坏设备。"
+            ? "请注意黑板的推拉，防止 U 盘和白板插口损坏；\n请小心操作，避免损坏设备。"
             : "U 盘已安全拔出，请及时收纳，避免遗失。";
 
         PluginLog.Write("弹出 U 盘提醒：" + title);
 
-        var seconds = TimeSpan.FromSeconds(inserted ? 8 : 6);
-
-        ShowNotification(new NotificationRequest
-        {
-            MaskContent = NotificationContent.CreateSimpleTextContent(title, c =>
-            {
-                c.Duration = seconds;
-                c.SpeechContent = title;
-            }),
-            OverlayContent = NotificationContent.CreateSimpleTextContent(body, c =>
-            {
-                c.Duration = seconds;
-                c.SpeechContent = body;
-            })
-        });
+        // 独立居中卡片，不进 ClassIsland 通知队列，也不占用主界面的通知层。
+        UsbPromptWindow.Show(title, body, inserted ? 12 : 8);
     }
 
     private void OnNewWarnings(IReadOnlyList<WarningItem> items)
