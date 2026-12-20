@@ -22,7 +22,6 @@ public sealed class WarningService
     public const string SourceAuto = "auto";
     public const string SourceCmg = "cmg";
     public const string SourceWeather = "weather";
-    public const string SourceQWeather = "qweather";
 
     private const string CmgUrl = "https://gdapi.cnr.cn/yjwnews";
     private const string WeatherUrl = "http://product.weather.com.cn/alarm/grepalarm_cn.php";
@@ -206,12 +205,6 @@ public sealed class WarningService
                 weather = await FetchWeatherAsync().ConfigureAwait(false);
                 matched = Filter(weather, true);
             }
-            else if (source == SourceQWeather)
-            {
-                sourceName = "和风天气";
-                weather = await FetchQWeatherAsync().ConfigureAwait(false);
-                matched = Filter(weather, true);
-            }
             else if (source == SourceAuto)
             {
                 // 自动：两边都拉，各自按地区过滤；一边有、另一边没有就用有的一边
@@ -230,63 +223,30 @@ public sealed class WarningService
 
                 var cmgTask = SafeFetchAsync(FetchCmgAsync, "国家应急广播");
                 var wxTask = SafeFetchAsync(FetchWeatherAsync, "中国天气网");
-                var qwTask = SafeFetchAsync(FetchQWeatherAsync, "和风天气");
-                await Task.WhenAll(cmgTask, wxTask, qwTask).ConfigureAwait(false);
+                await Task.WhenAll(cmgTask, wxTask).ConfigureAwait(false);
 
                 var cmgAll = cmgTask.Result;
                 var wxAll = wxTask.Result;
-                var qwAll = qwTask.Result;
-                weather = cmgAll.Concat(wxAll).Concat(qwAll).ToList();
+                weather = cmgAll.Concat(wxAll).ToList();
 
                 var cmgMatched = Filter(cmgAll, true);
                 var wxMatched = Filter(wxAll, true);
-                var qwMatched = Filter(qwAll, true);
 
-                var hasQw = (_settings.QWeatherKey ?? "").Trim().Length > 0;
-
-                if (cmgMatched.Count == 0 && wxMatched.Count == 0 && qwMatched.Count > 0)
-                {
-                    matched = qwMatched;
-                    sourceName = "自动 · 和风天气";
-                }
-                else if (cmgMatched.Count == 0 && qwMatched.Count == 0 && wxMatched.Count > 0)
+                if (cmgMatched.Count == 0 && wxMatched.Count > 0)
                 {
                     matched = wxMatched;
                     sourceName = "自动 · 中国天气网";
                 }
-                else if (wxMatched.Count == 0 && qwMatched.Count == 0 && cmgMatched.Count > 0)
+                else if (wxMatched.Count == 0 && cmgMatched.Count > 0)
                 {
                     matched = cmgMatched;
                     sourceName = "自动 · 国家应急广播";
                 }
-                else if (cmgMatched.Count == 0 && qwMatched.Count > 0 && wxMatched.Count > 0)
-                {
-                    // 应急广播没条目时，和风为主、天气网补缺
-                    var seenQw = new HashSet<string>(qwMatched.Select(w => w.ShortText), StringComparer.Ordinal);
-                    matched = new List<WarningItem>(qwMatched);
-                    foreach (var w in wxMatched)
-                    {
-                        if (seenQw.Add(w.ShortText))
-                        {
-                            matched.Add(w);
-                        }
-                    }
-
-                    sourceName = $"自动 · 和风 {qwMatched.Count} / 天气网 {wxMatched.Count}";
-                }
                 else
                 {
-                    // 有应急广播：以它为主，和风、天气网依次补它没有的条目
+                    // 两边都有：以应急广播为主，天气网只补它没有的条目
                     var seen = new HashSet<string>(cmgMatched.Select(w => w.ShortText), StringComparer.Ordinal);
                     matched = new List<WarningItem>(cmgMatched);
-                    foreach (var w in qwMatched)
-                    {
-                        if (seen.Add(w.ShortText))
-                        {
-                            matched.Add(w);
-                        }
-                    }
-
                     foreach (var w in wxMatched)
                     {
                         if (seen.Add(w.ShortText))
@@ -295,9 +255,7 @@ public sealed class WarningService
                         }
                     }
 
-                    sourceName = hasQw
-                        ? $"自动 · 应急广播 {cmgMatched.Count} / 和风 {qwMatched.Count} / 天气网 {wxMatched.Count}"
-                        : $"自动 · 应急广播 {cmgMatched.Count} / 天气网 {wxMatched.Count}";
+                    sourceName = $"自动 · 应急广播 {cmgMatched.Count} / 天气网 {wxMatched.Count}";
                 }
             }
             else
@@ -567,154 +525,6 @@ public sealed class WarningService
         response.EnsureSuccessStatusCode();
         var text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
         return ParseWeather(text);
-    }
-
-    /// <summary>
-    /// 和风天气实时预警（weatheralert v1）：按设置里的坐标查当前生效的官方预警。
-    /// 未填 API Key 时直接返回空，自动模式不会因此报错。
-    /// </summary>
-    private async Task<List<WarningItem>> FetchQWeatherAsync()
-    {
-        var result = new List<WarningItem>();
-
-        var key = (_settings.QWeatherKey ?? "").Trim();
-        if (key.Length == 0)
-        {
-            return result;
-        }
-
-        var host = (_settings.QWeatherHost ?? "").Trim().TrimEnd('/');
-        if (host.Length == 0)
-        {
-            host = "devapi.qweather.com";
-        }
-
-        if (!host.StartsWith("http", StringComparison.OrdinalIgnoreCase))
-        {
-            host = "https://" + host;
-        }
-
-        var lat = _settings.Latitude;
-        var lon = _settings.Longitude;
-
-        // 单独填了坐标就用自己的，格式「纬度,经度」
-        var loc = (_settings.QWeatherLocation ?? "").Trim();
-        if (loc.Length > 0)
-        {
-            var parts = loc.Split(new[] { ',', '，', ' ', ';', '；' }, StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length >= 2 &&
-                double.TryParse(parts[0], System.Globalization.NumberStyles.Float,
-                    System.Globalization.CultureInfo.InvariantCulture, out var la) &&
-                double.TryParse(parts[1], System.Globalization.NumberStyles.Float,
-                    System.Globalization.CultureInfo.InvariantCulture, out var lo) &&
-                Math.Abs(la) <= 90 && Math.Abs(lo) <= 180)
-            {
-                lat = la;
-                lon = lo;
-            }
-        }
-
-        var latText = lat.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
-        var lonText = lon.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
-
-        var url = $"{host}/weatheralert/v1/current/{latText}/{lonText}?localTime=true&lang=zh";
-
-        // 形如 xxx.yyy.zzz 的是 JWT，走 Bearer；否则按 API Key 传 key 参数
-        var isJwt = key.Count(c => c == '.') == 2;
-
-        using var request = new HttpRequestMessage(HttpMethod.Get, isJwt ? url : url + "&key=" + Uri.EscapeDataString(key));
-        request.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
-        // HttpClient 默认不自动解压，明确要明文，避免拿到 gzip 二进制
-        request.Headers.TryAddWithoutValidation("Accept-Encoding", "identity");
-        if (isJwt)
-        {
-            request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + key);
-        }
-
-        using var response = await Client.SendAsync(request).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
-        {
-            PluginLog.Write($"和风天气返回 {(int)response.StatusCode}，跳过");
-            return result;
-        }
-
-        var text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-        using var doc = JsonDocument.Parse(text);
-        if (!doc.RootElement.TryGetProperty("alerts", out var alerts) || alerts.ValueKind != JsonValueKind.Array)
-        {
-            return result;
-        }
-
-        // 地区名只用于显示，取不到就用设置里选的城市/区
-        var qwCity = CityCatalog.FindCity(_settings.RegionCity);
-        var qwDistrict = CityCatalog.FindDistrict(qwCity, _settings.RegionDistrict);
-        var regionDisplay = qwCity.Display;
-        if (!string.IsNullOrWhiteSpace(qwDistrict.Display) && qwDistrict.Display != "全市")
-        {
-            regionDisplay += qwDistrict.Display;
-        }
-
-        foreach (var alert in alerts.EnumerateArray())
-        {
-            try
-            {
-                var msgType = "";
-                if (alert.TryGetProperty("messageType", out var mt) && mt.ValueKind == JsonValueKind.Object &&
-                    mt.TryGetProperty("code", out var mc))
-                {
-                    msgType = mc.GetString() ?? "";
-                }
-
-                if (string.Equals(msgType, "cancel", StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                if (alert.TryGetProperty("expireTime", out var et) &&
-                    DateTimeOffset.TryParse(et.GetString(), out var expireTime) &&
-                    expireTime < DateTimeOffset.Now)
-                {
-                    continue;
-                }
-
-                var id = GetString(alert, "id");
-                if (id.Length == 0)
-                {
-                    id = "qw-" + GetString(alert, "issuedTime") + "-" + GetString(alert, "headline");
-                }
-
-                var sender = GetString(alert, "senderName");
-                var headline = GetString(alert, "headline");
-                var description = GetString(alert, "description");
-                var severity = GetString(alert, "severity");
-
-                var eventName = "";
-                if (alert.TryGetProperty("eventType", out var ev) && ev.ValueKind == JsonValueKind.Object)
-                {
-                    eventName = GetString(ev, "name");
-                }
-
-                var color = "";
-                if (alert.TryGetProperty("color", out var cl) && cl.ValueKind == JsonValueKind.Object)
-                {
-                    color = GetString(cl, "code");
-                }
-
-                var area = WarningItem.AreaOfPublisher(sender);
-                if (area.Length == 0)
-                {
-                    area = regionDisplay;
-                }
-
-                result.Add(WarningItem.FromQWeather(id, sender, eventName, color, severity, headline, description, area));
-            }
-            catch
-            {
-                // 单条异常跳过
-            }
-        }
-
-        return result;
     }
 
     /// <summary>解析 grepalarm_cn.php 的 <c>var alarminfo={...};</c> 结构。</summary>
@@ -1236,12 +1046,6 @@ public sealed class WarningService
 
         return items.Where(w =>
         {
-            // 和风天气按坐标取数，返回的本身就是该位置生效的预警，不再按地名二次过滤
-            if (string.Equals(w.Category, "qweather", StringComparison.Ordinal))
-            {
-                return true;
-            }
-
             if (cityKey.Length > 0 && !w.Area.Contains(cityKey, StringComparison.Ordinal))
             {
                 return false;

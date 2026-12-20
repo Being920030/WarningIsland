@@ -146,7 +146,7 @@ public class WarningNotificationProvider : NotificationProviderBase
             PluginLog.Write($"弹出提醒：{title}");
 
             // 超过一行能放下的宽度就改用原生滚动文本，否则照常用静态文本
-            var isWeather = head.Category == "weather" || head.Category == "qweather";
+            var isWeather = head.Category == "weather";
             var maskSeconds = TimeSpan.FromSeconds(5);
 
             // 气象预警照搬 ClassIsland 原生天气预警的节奏：滚动时长 = 字数 ÷ 7 字每秒，
