@@ -24,7 +24,7 @@ namespace WarningIsland.Controls;
     "只在下课时显示「下课时请注意拔下 U 盘」，上课和放学后自动隐藏。")]
 public class UsbReminderComponent : ComponentBase<UsbReminderSettings>
 {
-    private static readonly IBrush TextBrush = new SolidColorBrush(Color.Parse("#FFB8860B"));
+    private static readonly IBrush TextBrush = new SolidColorBrush(Color.Parse("#FFD93025"));
 
     private readonly IconText _icon;
     private readonly TextBlock _text;
@@ -39,7 +39,7 @@ public class UsbReminderComponent : ComponentBase<UsbReminderSettings>
         _icon = new IconText
         {
             Glyph = FluentIcons.WarningFilled,
-            FontSize = 16,
+            FontSize = Math.Max(10, CurrentFontSize() - 2),
             Margin = new Thickness(0, 0, 7, 0),
             VerticalAlignment = VerticalAlignment.Center,
             Foreground = TextBrush
@@ -49,7 +49,7 @@ public class UsbReminderComponent : ComponentBase<UsbReminderSettings>
         {
             Text = "下课时请注意拔下 U 盘",
             VerticalAlignment = VerticalAlignment.Center,
-            FontSize = 20,
+            FontSize = CurrentFontSize(),
             FontWeight = FontWeight.SemiBold,
             Foreground = TextBrush,
             TextWrapping = TextWrapping.NoWrap
@@ -111,11 +111,25 @@ public class UsbReminderComponent : ComponentBase<UsbReminderSettings>
     /// <summary>只在课间露面；上课、放学后整个组件隐藏。</summary>
     private void Apply()
     {
+        // 字号跟插件设置里的「字体大小」一致，和预警组件同口径，改了不用重启。
+        var size = CurrentFontSize();
+        if (Math.Abs(_text.FontSize - size) > 0.1)
+        {
+            _text.FontSize = size;
+            _icon.FontSize = Math.Max(10, size - 2);
+        }
+
         var show = LessonStateService.Instance?.IsBreaking == true || DateTime.Now < _forceUntil;
         if (IsVisible != show)
         {
             IsVisible = show;
         }
+    }
+
+    private static double CurrentFontSize()
+    {
+        var size = PluginSettings.Current.FontSize;
+        return size > 0 ? size : 16;
     }
 }
 
