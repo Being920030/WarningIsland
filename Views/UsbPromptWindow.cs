@@ -37,7 +37,8 @@ internal sealed class UsbPromptWindow : Window
         var btnText = dark ? Color.Parse("#EDEDED") : Color.Parse("#202020");
         var closeColor = dark ? Color.Parse("#9A9A9A") : Color.Parse("#8A8A8A");
 
-        Width = 560;
+        Width = 420;
+        MinHeight = 205;
         SizeToContent = SizeToContent.Height;
         CanResize = false;
         ShowInTaskbar = false;
@@ -97,7 +98,7 @@ internal sealed class UsbPromptWindow : Window
             TextWrapping = TextWrapping.Wrap,
             TextAlignment = TextAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Stretch,
-            Margin = new Thickness(30, 24, 30, 24)
+            Margin = new Thickness(24, 22, 24, 22)
         };
 
         var ok = new Button
@@ -125,7 +126,15 @@ internal sealed class UsbPromptWindow : Window
         var stack = new StackPanel();
         stack.Children.Add(header);
         stack.Children.Add(divider);
-        stack.Children.Add(bodyText);
+        if (!string.IsNullOrWhiteSpace(body))
+        {
+            stack.Children.Add(bodyText);
+        }
+        else
+        {
+            // 只有标题时留一段空白，让「确定」沉到底部，卡片不至于挤成一条。
+            stack.Children.Add(new Border { Height = 70 });
+        }
         stack.Children.Add(footer);
 
         Content = new Border
