@@ -248,7 +248,8 @@ public static class SourceCatalog
     {
         new("auto", "自动（推荐）"),
         new("cmg", "只用国家应急广播"),
-        new("weather", "只用中国天气网")
+        new("weather", "只用中国天气网"),
+        new("qweather", "只用和风天气")
     };
 
     public static SourceOption Find(string? value)

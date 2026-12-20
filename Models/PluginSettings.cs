@@ -21,6 +21,15 @@ public sealed class PluginSettings
     /// <summary>数据源地址（中国气象局公开预警接口，作备用）。</summary>
     public string ProviderUrl { get; set; } = "http://product.weather.com.cn/alarm/grepalarm_cn.php";
 
+    /// <summary>和风天气 API Key（或 JWT）。留空则自动模式跳过和风。</summary>
+    public string QWeatherKey { get; set; } = "";
+
+    /// <summary>和风天气 API Host，免费订阅一般是 devapi.qweather.com。</summary>
+    public string QWeatherHost { get; set; } = "devapi.qweather.com";
+
+    /// <summary>和风天气查询坐标「纬度,经度」，留空则用下面的经纬度。</summary>
+    public string QWeatherLocation { get; set; } = "";
+
     /// <summary>是否同时显示中国地震台网的地震信息。</summary>
     public bool UseQuake { get; set; } = true;
 

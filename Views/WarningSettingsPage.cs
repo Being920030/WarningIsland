@@ -77,8 +77,69 @@ public class WarningSettingsPage : SettingsPageBase
             _ = WarningService.Instance?.RefreshAsync(false);
         };
         root.Children.Add(Row("预警数据源",
-            "自动：两边的预警都拉一遍，哪边命中你选的地区就用哪边；两边都有时以国家应急广播为主、中国天气网补充。",
+            "自动：三边的预警都拉一遍，哪边命中你选的地区就用哪边；都有时以国家应急广播为主，和风天气、中国天气网依次补充。",
             sourceBox));
+
+        var qwKey = new TextBox
+        {
+            Text = settings.QWeatherKey,
+            Width = 380,
+            VerticalAlignment = VerticalAlignment.Center,
+            Watermark = "和风天气 API Key 或 JWT"
+        };
+        qwKey.TextChanged += (_, _) =>
+        {
+            if (_loading)
+            {
+                return;
+            }
+
+            settings.QWeatherKey = qwKey.Text ?? "";
+            settings.Save();
+        };
+        root.Children.Add(Row("和风天气 Key",
+            "在 console.qweather.com 创建项目后拿到的 Key。留空则「自动」模式不请求和风，只选和风时组件显示无预警。",
+            qwKey));
+
+        var qwHost = new TextBox
+        {
+            Text = settings.QWeatherHost,
+            Width = 380,
+            VerticalAlignment = VerticalAlignment.Center,
+            Watermark = "devapi.qweather.com"
+        };
+        qwHost.TextChanged += (_, _) =>
+        {
+            if (_loading)
+            {
+                return;
+            }
+
+            settings.QWeatherHost = qwHost.Text ?? "";
+            settings.Save();
+        };
+        root.Children.Add(Row("和风 API Host",
+            "免费订阅默认 devapi.qweather.com；换成专属 API Host 时填你自己的域名，可不带 https://。", qwHost));
+
+        var qwLoc = new TextBox
+        {
+            Text = settings.QWeatherLocation,
+            Width = 380,
+            VerticalAlignment = VerticalAlignment.Center,
+            Watermark = "留空则用下面的经纬度，例如 31.23,121.47"
+        };
+        qwLoc.TextChanged += (_, _) =>
+        {
+            if (_loading)
+            {
+                return;
+            }
+
+            settings.QWeatherLocation = qwLoc.Text ?? "";
+            settings.Save();
+        };
+        root.Children.Add(Row("和风查询坐标",
+            "格式「纬度,经度」。和风按坐标返回该点生效的官方预警，留空就用下面「距离过滤」里的经纬度。", qwLoc));
 
         root.Children.Add(SectionTitle("地区"));
 
