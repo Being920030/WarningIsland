@@ -435,7 +435,7 @@ public class WarningSettingsPage : SettingsPageBase
         root.Children.Add(SectionTitle("额外功能"));
 
         root.Children.Add(Row("U 盘插拔提醒",
-            "插入或拔出 U 盘、移动硬盘时，在屏幕中央弹一张独立提示卡（插入提示注意黑板推拉以免损坏 U 盘和电脑接口，弹出只显示「U 盘已弹出」）。" +
+            "插入或拔出 U 盘、移动硬盘时，在屏幕中央弹一张独立提示卡（插入提示注意黑板推拉以免损坏 U 盘和电脑接口，弹出时致谢）。" +
             "样式可在上面「自检 → 发送测试」里选「U盘插入提醒 / U盘弹出提醒」预览。" +
             UsbWatchService.DescribeCurrent(),
             Toggle(settings.NotifyUsb, v =>

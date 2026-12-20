@@ -97,8 +97,8 @@ public class WarningNotificationProvider : NotificationProviderBase
         var suffix = string.IsNullOrWhiteSpace(drives) ? "" : "（" + drives.Trim() + "）";
         var title = inserted ? "已插入 U 盘" : "U 盘已弹出";
         var body = inserted
-            ? "请注意黑板的推拉，以免使 U 盘及电脑接口的损坏。"
-            : "";
+            ? "请注意黑板推拉，以免 U 盘及电脑接口的损坏。"
+            : "感谢您为本班级做出的奉献。";
 
         PluginLog.Write("弹出 U 盘提醒：" + title + suffix);
 
