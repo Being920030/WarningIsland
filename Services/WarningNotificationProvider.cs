@@ -105,7 +105,7 @@ public class WarningNotificationProvider : NotificationProviderBase
         PluginLog.Write("弹出 U 盘提醒：" + title + suffix);
 
         // 独立居中卡片，不进 ClassIsland 通知队列，也不占用主界面的通知层。
-        UsbPromptWindow.Show(title, body, inserted ? 12 : 8);
+        UsbPromptWindow.Show(title, body, 5);
     }
 
     private void OnNewWarnings(IReadOnlyList<WarningItem> items)

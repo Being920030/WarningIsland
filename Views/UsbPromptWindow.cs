@@ -148,9 +148,12 @@ internal sealed class UsbPromptWindow : Window
         };
 
         _timer.Tick += (_, _) => Close();
-        // 鼠标停在窗口上时不计时，读完再走。
-        PointerEntered += (_, _) => _timer.Stop();
-        PointerExited += (_, _) => _timer.Start();
+        // 弹出来就开始计时，到点自动关，鼠标停在上面也不 prolong。
+        Opened += (_, _) =>
+        {
+            _timer.Interval = TimeSpan.FromSeconds(_seconds);
+            _timer.Start();
+        };
         Closed += (_, _) =>
         {
             _timer.Stop();
