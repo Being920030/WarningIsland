@@ -103,6 +103,9 @@ public sealed class PluginSettings
     /// <summary>接到新预警时额外弹一次 ClassIsland 原生提醒。</summary>
     public bool NativeNotify { get; set; }
 
+    /// <summary>U 盘插入 / 拔出时弹一次原生提醒，提醒注意黑板推拉和插口。</summary>
+    public bool NotifyUsb { get; set; } = true;
+
     /// <summary>自动把组件插进主界面（没有时）。</summary>
     public bool AutoInsertComponent { get; set; } = true;
 

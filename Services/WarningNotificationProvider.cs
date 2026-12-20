@@ -23,15 +23,19 @@ public class WarningNotificationProvider : NotificationProviderBase
 
     private readonly PluginSettings _settings;
     private readonly ComponentInjector _injector;
+    private readonly UsbWatchService _usb;
 
-    public WarningNotificationProvider(PluginSettings settings, IComponentsService components)
+    public WarningNotificationProvider(PluginSettings settings, IComponentsService components, UsbWatchService usb)
     {
         Instance = this;
         _settings = settings;
         _injector = new ComponentInjector(components);
+        _usb = usb;
         PluginLog.Write("预警处理入口已创建");
 
         WarningService.NewWarnings += OnNewWarnings;
+        _usb.Changed += OnUsbChanged;
+        SyncUsb();
 
         Dispatcher.UIThread.Post(() =>
         {
@@ -43,6 +47,74 @@ public class WarningNotificationProvider : NotificationProviderBase
             {
                 PluginLog.Write("启动组件注入失败：" + ex);
             }
+        });
+    }
+
+    /// <summary>按设置启停 U 盘监测。</summary>
+    public void SyncUsb()
+    {
+        try
+        {
+            if (_settings.NotifyUsb)
+            {
+                _usb.Start();
+            }
+            else
+            {
+                _usb.Stop();
+            }
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Write("U 盘监测开关失败：" + ex.Message);
+        }
+    }
+
+    private void OnUsbChanged(bool inserted, string drives)
+    {
+        try
+        {
+            if (!_settings.NotifyUsb)
+            {
+                return;
+            }
+
+            ShowUsb(inserted, drives);
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Write("弹出 U 盘提醒失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// U 盘插入 / 拔出提醒。插入时照教室一体机的口径提醒注意黑板推拉、别掰坏插口；
+    /// 拔出时提示可以安全拿走。设置页的「发送测试」也走这里。
+    /// </summary>
+    public void ShowUsb(bool inserted, string drives)
+    {
+        var suffix = string.IsNullOrWhiteSpace(drives) ? "" : "（" + drives.Trim() + "）";
+        var title = (inserted ? "U盘已插入" : "U盘已拔出") + suffix;
+        var body = inserted
+            ? "请注意黑板的推拉，防止 U 盘和白板插口损坏；请小心操作，避免损坏设备。"
+            : "U 盘已安全拔出，请及时收纳，避免遗失。";
+
+        PluginLog.Write("弹出 U 盘提醒：" + title);
+
+        var seconds = TimeSpan.FromSeconds(inserted ? 8 : 6);
+
+        ShowNotification(new NotificationRequest
+        {
+            MaskContent = NotificationContent.CreateSimpleTextContent(title, c =>
+            {
+                c.Duration = seconds;
+                c.SpeechContent = title;
+            }),
+            OverlayContent = NotificationContent.CreateSimpleTextContent(body, c =>
+            {
+                c.Duration = seconds;
+                c.SpeechContent = body;
+            })
         });
     }
 

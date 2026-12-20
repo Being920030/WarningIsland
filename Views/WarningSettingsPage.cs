@@ -225,6 +225,16 @@ public class WarningSettingsPage : SettingsPageBase
         root.Children.Add(Row("新预警时弹提醒", "检测到本地新预警时，额外弹一次 ClassIsland 原生提醒。",
             Toggle(settings.NativeNotify, v => { settings.NativeNotify = v; settings.Save(); })));
 
+        root.Children.Add(Row("U 盘插拔提醒",
+            "插入或拔出 U 盘、移动硬盘时弹一次原生提醒，插入时提示注意黑板推拉、别掰坏白板插口。" +
+            UsbWatchService.DescribeCurrent(),
+            Toggle(settings.NotifyUsb, v =>
+            {
+                settings.NotifyUsb = v;
+                settings.Save();
+                WarningNotificationProvider.Instance?.SyncUsb();
+            })));
+
         root.Children.Add(Row("自动放进主界面", "主界面里没有这个组件时自动插入到第一行，重启后生效。",
             Toggle(settings.AutoInsertComponent, v => { settings.AutoInsertComponent = v; settings.Save(); })));
 
@@ -355,7 +365,10 @@ public class WarningSettingsPage : SettingsPageBase
             Margin = new Thickness(0, 8, 0, 0)
         };
 
-        var testNames = new[] { "气象预警（原文）", "地震", "台风（带预测）", "地质灾害", "空气重污染" };
+        var testNames = new[]
+        {
+            "气象预警（原文）", "地震", "台风（带预测）", "地质灾害", "空气重污染", "U盘插入提醒", "U盘拔出提醒"
+        };
         var testBox = new ComboBox
         {
             ItemsSource = testNames,
@@ -372,6 +385,20 @@ public class WarningSettingsPage : SettingsPageBase
         testButton.Click += (_, _) =>
         {
             var index = Math.Clamp(testBox.SelectedIndex, 0, testNames.Length - 1);
+
+            if (index is 5 or 6)
+            {
+                var letters = UsbWatchService.CurrentLetters();
+                if (letters.Length == 0)
+                {
+                    letters = "E:";
+                }
+
+                WarningNotificationProvider.Instance?.ShowUsb(index == 5, letters);
+                status.Text = "已发送测试：" + (index == 5 ? "U盘插入提醒" : "U盘拔出提醒") + "。";
+                return;
+            }
+
             var item = BuildTestWarning(index);
             WarningService.Instance?.InjectTest(item);
             WarningNotificationProvider.Instance?.ShowFor(item);

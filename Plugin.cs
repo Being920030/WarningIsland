@@ -24,6 +24,7 @@ public class Plugin : PluginBase
                         "，刷新 " + settings.RefreshSeconds + " 秒");
 
         services.AddSingleton(settings);
+        services.AddSingleton<UsbWatchService>();
         services.AddNotificationProvider<WarningNotificationProvider>();
         services.AddComponent<Controls.WarningComponent, Models.WarningSettings>();
         services.AddSettingsPage<Views.WarningSettingsPage>();
