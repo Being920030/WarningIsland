@@ -95,12 +95,12 @@ public class WarningNotificationProvider : NotificationProviderBase
     public void ShowUsb(bool inserted, string drives)
     {
         var suffix = string.IsNullOrWhiteSpace(drives) ? "" : "（" + drives.Trim() + "）";
-        var title = (inserted ? "U盘已插入" : "U盘已拔出") + suffix;
+        var title = inserted ? "已插入 U 盘" : "U 盘已弹出";
         var body = inserted
-            ? "请注意黑板的推拉，防止 U 盘和白板插口损坏；\n请小心操作，避免损坏设备。"
-            : "U 盘已安全拔出，请及时收纳，避免遗失。";
+            ? "请注意黑板的推拉，以免伤害 U 盘接口及电脑 USB 接口，\n下课请及时弹出。"
+            : "请注意保管收纳，以免遗失。";
 
-        PluginLog.Write("弹出 U 盘提醒：" + title);
+        PluginLog.Write("弹出 U 盘提醒：" + title + suffix);
 
         // 独立居中卡片，不进 ClassIsland 通知队列，也不占用主界面的通知层。
         UsbPromptWindow.Show(title, body, inserted ? 12 : 8);

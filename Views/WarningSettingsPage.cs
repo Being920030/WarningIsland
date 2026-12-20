@@ -357,7 +357,7 @@ public class WarningSettingsPage : SettingsPageBase
 
         var testNames = new[]
         {
-            "气象预警（原文）", "地震", "台风（带预测）", "地质灾害", "空气重污染", "U盘插入提醒", "U盘拔出提醒"
+            "气象预警（原文）", "地震", "台风（带预测）", "地质灾害", "空气重污染", "U盘插入提醒", "U盘弹出提醒"
         };
         var testBox = new ComboBox
         {
@@ -385,7 +385,7 @@ public class WarningSettingsPage : SettingsPageBase
                 }
 
                 WarningNotificationProvider.Instance?.ShowUsb(index == 5, letters);
-                status.Text = "已发送测试：" + (index == 5 ? "U盘插入提醒" : "U盘拔出提醒") + "。";
+                status.Text = "已发送测试：" + (index == 5 ? "U盘插入提醒" : "U盘弹出提醒") + "。";
                 return;
             }
 
@@ -436,7 +436,7 @@ public class WarningSettingsPage : SettingsPageBase
 
         root.Children.Add(Row("U 盘插拔提醒",
             "插入或拔出 U 盘、移动硬盘时，在屏幕中央弹一张独立提示卡（插入提示注意黑板推拉、别掰坏白板插口，拔出提示及时收纳）。" +
-            "样式可在上面「自检 → 发送测试」里选「U盘插入提醒 / U盘拔出提醒」预览。" +
+            "样式可在上面「自检 → 发送测试」里选「U盘插入提醒 / U盘弹出提醒」预览。" +
             UsbWatchService.DescribeCurrent(),
             Toggle(settings.NotifyUsb, v =>
             {

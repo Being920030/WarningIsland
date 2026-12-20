@@ -37,7 +37,7 @@ internal sealed class UsbPromptWindow : Window
         var btnText = dark ? Color.Parse("#EDEDED") : Color.Parse("#202020");
         var closeColor = dark ? Color.Parse("#9A9A9A") : Color.Parse("#8A8A8A");
 
-        Width = 520;
+        Width = 560;
         SizeToContent = SizeToContent.Height;
         CanResize = false;
         ShowInTaskbar = false;
