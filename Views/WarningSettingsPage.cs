@@ -225,16 +225,6 @@ public class WarningSettingsPage : SettingsPageBase
         root.Children.Add(Row("新预警时弹提醒", "检测到本地新预警时，额外弹一次 ClassIsland 原生提醒。",
             Toggle(settings.NativeNotify, v => { settings.NativeNotify = v; settings.Save(); })));
 
-        root.Children.Add(Row("U 盘插拔提醒",
-            "插入或拔出 U 盘、移动硬盘时弹一次原生提醒，插入时提示注意黑板推拉、别掰坏白板插口。" +
-            UsbWatchService.DescribeCurrent(),
-            Toggle(settings.NotifyUsb, v =>
-            {
-                settings.NotifyUsb = v;
-                settings.Save();
-                WarningNotificationProvider.Instance?.SyncUsb();
-            })));
-
         root.Children.Add(Row("自动放进主界面", "主界面里没有这个组件时自动插入到第一行，重启后生效。",
             Toggle(settings.AutoInsertComponent, v => { settings.AutoInsertComponent = v; settings.Save(); })));
 
@@ -441,6 +431,19 @@ public class WarningSettingsPage : SettingsPageBase
 
         root.Children.Add(Row("立即刷新", "手动拉一次，验证地区设置和数据源是否正常。", refreshButton));
         root.Children.Add(status);
+
+        root.Children.Add(SectionTitle("额外功能"));
+
+        root.Children.Add(Row("U 盘插拔提醒",
+            "插入或拔出 U 盘、移动硬盘时，在屏幕中央弹一张独立提示卡（插入提示注意黑板推拉、别掰坏白板插口，拔出提示及时收纳）。" +
+            "样式可在上面「自检 → 发送测试」里选「U盘插入提醒 / U盘拔出提醒」预览。" +
+            UsbWatchService.DescribeCurrent(),
+            Toggle(settings.NotifyUsb, v =>
+            {
+                settings.NotifyUsb = v;
+                settings.Save();
+                WarningNotificationProvider.Instance?.SyncUsb();
+            })));
 
         _loading = false;
         Content = new ScrollViewer
