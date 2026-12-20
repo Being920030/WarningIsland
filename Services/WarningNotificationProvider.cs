@@ -121,13 +121,20 @@ public class WarningNotificationProvider : NotificationProviderBase
             }
             else
             {
-                // 气象预警跟 ClassIsland 原生天气预警一样的叫法：地区 + 灾害 + 等级 + 预警，不带「发布」和句号
-                title = head.Category == "weather" && !string.IsNullOrWhiteSpace(head.Area)
-                    ? head.Area.Trim() + " " + head.ShortText
+                // 按国家应急广播的发布口径：
+                // 标题「上海市浦东新区发布大风蓝色预警」，正文直接是发布原文
+                // 「浦东新区气象台2026年12月13日20时07分发布大风蓝色预警[Ⅳ级/一般]：预计……」
+                var area = head.Area?.Trim() ?? "";
+                var name = !string.IsNullOrWhiteSpace(head.PublishName)
+                    ? head.PublishName + head.LevelText + "预警"
+                    : head.ShortText;
+
+                title = area.Length > 0 && !string.IsNullOrWhiteSpace(name)
+                    ? area + "发布" + name
                     : (string.IsNullOrWhiteSpace(head.Title) ? head.ShortText : head.Title.Trim());
                 body = !string.IsNullOrWhiteSpace(head.Summary)
                     ? head.Summary.Trim()
-                    : (string.IsNullOrWhiteSpace(head.Area) ? title : title + " " + head.Area);
+                    : title;
             }
 
             PluginLog.Write($"弹出提醒：{title}");

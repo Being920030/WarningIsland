@@ -40,6 +40,12 @@ public sealed class WarningItem
     /// <summary>地震预警的预计到达时间（例如「12秒」），没有预警信息时为空。</summary>
     public string Arrival { get; init; } = "";
 
+    /// <summary>
+    /// 国家应急广播发布原文里的预警名（如「中心城区低温」）。
+    /// 原文形如：上海市气象台2026年12月20日17时00分发布中心城区低温蓝色预警[Ⅳ级/一般]：……
+    /// </summary>
+    public string PublishName { get; init; } = "";
+
     public string LevelText => Level switch
     {
         WarningLevel.Red => "红色",
@@ -65,6 +71,10 @@ public sealed class WarningItem
     /// <summary>「上海市松江区发布大风蓝色预警」里的「上海市松江区」。</summary>
     private static readonly Regex AreaPattern =
         new(@"^(?<area>.{2,30}?)(?:变更发布|更新发布|更新|发布|解除|升级|降级)", RegexOptions.Compiled);
+
+    /// <summary>从发布原文里取预警名：「……发布中心城区低温蓝色预警[Ⅳ级/一般]」→「中心城区低温」。</summary>
+    private static readonly Regex PublishNamePattern =
+        new(@"发布\s*(?<name>[^：:\[\]（）()，。]{2,24}?)(?:红色|橙色|黄色|蓝色)预警", RegexOptions.Compiled);
 
     /// <summary>把中国天气网返回的一行数据转成预警对象。</summary>
     public static WarningItem FromRow(string area, string detail, string lon, string lat, string id, string title)
@@ -126,6 +136,24 @@ public sealed class WarningItem
             // 忽略
         }
 
+        // 发布原文（docabstract）里带「发布××蓝色预警[Ⅳ级/一般]：…」，取其中的预警名
+        var publishName = "";
+        if (!string.IsNullOrWhiteSpace(summary))
+        {
+            try
+            {
+                var pm = PublishNamePattern.Match(summary);
+                if (pm.Success)
+                {
+                    publishName = pm.Groups["name"].Value.Trim();
+                }
+            }
+            catch
+            {
+                // 忽略
+            }
+        }
+
         double.TryParse(lon, out var x);
         double.TryParse(lat, out var y);
 
@@ -138,6 +166,7 @@ public sealed class WarningItem
             Summary = summary ?? "",
             Level = level,
             Kind = kind,
+            PublishName = publishName,
             Longitude = x,
             Latitude = y
         };
