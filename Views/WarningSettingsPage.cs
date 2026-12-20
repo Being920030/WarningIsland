@@ -436,9 +436,11 @@ public class WarningSettingsPage : SettingsPageBase
             Id = "test-weather",
             Category = "weather",
             Kind = "大风",
-            Title = "上海市浦东新区发布大风蓝色预警。",
+            Title = "上海市浦东新区发布大风蓝色预警",
             Area = "上海市浦东新区",
-            Summary = "上海市浦东新区气象台2026年12月19日10时00分发布大风蓝色预警信号：预计未来12小时内，浦东新区可能出现6级以上大风，请注意防范。",
+            Publisher = "浦东新区气象台",
+            PublishName = "大风",
+            Summary = "浦东新区气象台2026年12月13日20时07分发布大风蓝色预警[Ⅳ级/一般]：预计未来24小时内，本区大部分街镇将出现陆地阵风6-7级，沿江沿海地区7-8级的偏北大风，请注意防范大风对高空作业、交通出行、设施农业等的不利影响。",
             Level = WarningLevel.Blue
         }
     };
