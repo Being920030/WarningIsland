@@ -137,7 +137,7 @@ internal sealed class UsbPromptWindow : Window
         }
         stack.Children.Add(footer);
 
-        Content = new Border
+        var card = new Border
         {
             CornerRadius = new CornerRadius(8),
             Background = new SolidColorBrush(cardBg),
@@ -146,6 +146,8 @@ internal sealed class UsbPromptWindow : Window
             BoxShadow = BoxShadows.Parse("0 10 36 0 #33000000"),
             Child = stack
         };
+        card.Opacity = CurrentOpacity();
+        Content = card;
 
         _timer.Tick += (_, _) => Close();
         // 弹出来就开始计时，到点自动关，鼠标停在上面也不 prolong。
@@ -162,6 +164,22 @@ internal sealed class UsbPromptWindow : Window
                 _current = null;
             }
         };
+    }
+
+    /// <summary>设置里的卡片不透明度，没设过就按 0.88。</summary>
+    private static double CurrentOpacity()
+    {
+        var value = Models.PluginSettings.Current.UsbPromptOpacity;
+        return value <= 0 ? 0.88 : Math.Clamp(value, 0.3, 1);
+    }
+
+    /// <summary>设置页拖滑条时，让正在显示的卡片立刻跟着变透明。</summary>
+    public static void ApplyOpacity(double value)
+    {
+        if (_current?.Content is Visual visual)
+        {
+            visual.Opacity = Math.Clamp(value, 0.3, 1);
+        }
     }
 
     /// <summary>弹出提示；已有旧窗口先关掉，避免叠成一摞。</summary>

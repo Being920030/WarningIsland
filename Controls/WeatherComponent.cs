@@ -24,6 +24,9 @@ public class WeatherComponent : ComponentBase<WeatherSettings>
 {
     private static readonly IBrush TipBrush = new SolidColorBrush(Color.Parse("#FF1E6FD9"));
 
+    /// <summary>主界面上正在显示的天气组件，设置一改就通知它们刷新。</summary>
+    private static readonly System.Collections.Generic.List<WeakReference<WeatherComponent>> Live = new();
+
     private readonly TextBlock _main;
     private readonly TextBlock _tip;
     private readonly StackPanel _panel;
@@ -66,7 +69,37 @@ public class WeatherComponent : ComponentBase<WeatherSettings>
         _tick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         _tick.Tick += (_, _) => Render();
 
+        Live.Add(new WeakReference<WeatherComponent>(this));
         Render();
+    }
+
+    /// <summary>设置页切换「带温馨提示」后，让主界面上的天气组件立刻刷新。</summary>
+    public static void ApplyTipSetting()
+    {
+        try
+        {
+            var dead = new System.Collections.Generic.List<WeakReference<WeatherComponent>>();
+            foreach (var reference in Live)
+            {
+                if (reference.TryGetTarget(out var component))
+                {
+                    Dispatcher.UIThread.Post(component.Render);
+                }
+                else
+                {
+                    dead.Add(reference);
+                }
+            }
+
+            foreach (var item in dead)
+            {
+                Live.Remove(item);
+            }
+        }
+        catch
+        {
+            // 设置页只是顺手刷新一下，出问题不影响主界面 5 秒一次的轮询。
+        }
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -109,7 +142,13 @@ public class WeatherComponent : ComponentBase<WeatherSettings>
         if (_tip.Text != tip)
         {
             _tip.Text = tip;
-            _tip.IsVisible = !string.IsNullOrWhiteSpace(tip);
+        }
+
+        // 暖提示可以在设置里关掉，只留天气本身。
+        var showTip = PluginSettings.Current.WeatherTip && !string.IsNullOrWhiteSpace(tip);
+        if (_tip.IsVisible != showTip)
+        {
+            _tip.IsVisible = showTip;
         }
     }
 

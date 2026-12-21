@@ -21,7 +21,7 @@ namespace WarningIsland.Controls;
     UsbReminderComponentIds.ComponentId,
     "U 盘下课提醒",
     "\ue7ba",
-    "只在下课时显示「下课时请注意拔下 U 盘」，上课和放学后自动隐藏。")]
+    "只在下课时显示「下课时请注意拔下 U 盘」，上课、放学后，以及 U 盘已拔出或没插盘时自动隐藏。")]
 public class UsbReminderComponent : ComponentBase<UsbReminderSettings>
 {
     private static readonly IBrush TextBrush = new SolidColorBrush(Color.Parse("#FFD93025"));
@@ -108,7 +108,7 @@ public class UsbReminderComponent : ComponentBase<UsbReminderSettings>
         _instance.Apply();
     }
 
-    /// <summary>只在课间露面；上课、放学后整个组件隐藏。</summary>
+    /// <summary>课间且插着 U 盘才露面；没插盘、盘已弹出，或上课/放学后都隐藏。</summary>
     private void Apply()
     {
         // 字号跟插件设置里的「字体大小」一致，和预警组件同口径，改了不用重启。
@@ -119,7 +119,18 @@ public class UsbReminderComponent : ComponentBase<UsbReminderSettings>
             _icon.FontSize = Math.Max(10, size - 2);
         }
 
-        var show = LessonStateService.Instance?.IsBreaking == true || DateTime.Now < _forceUntil;
+        var force = DateTime.Now < _forceUntil;
+        bool plugged;
+        try
+        {
+            plugged = UsbWatchService.CurrentLetters().Length > 0;
+        }
+        catch
+        {
+            plugged = false;
+        }
+
+        var show = force || (plugged && LessonStateService.Instance?.IsBreaking == true);
         if (IsVisible != show)
         {
             IsVisible = show;

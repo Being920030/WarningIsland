@@ -1,6 +1,9 @@
 using System;
+using System.IO;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Avalonia.Threading;
+using ClassIsland.Core;
 using ClassIsland.Core.Abstractions;
 using ClassIsland.Core.Abstractions.Services;
 using ClassIsland.Core.Attributes;
@@ -8,6 +11,9 @@ using ClassIsland.Core.Extensions.Registry;
 using ClassIsland.Core.Models.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using WarningIsland.LiveCaption.Controls;
+using WarningIsland.LiveCaption.Models;
+using WarningIsland.LiveCaption.Services;
 using WarningIsland.Models;
 using WarningIsland.Services;
 
@@ -35,6 +41,7 @@ public class Plugin : PluginBase
         services.AddComponent<Controls.WarningComponent, Models.WarningSettings>();
         services.AddComponent<Controls.UsbReminderComponent, Models.UsbReminderSettings>();
         services.AddComponent<Controls.WeatherComponent, Models.WeatherSettings>();
+        services.AddComponent<LiveCaptionComponent>();
         services.AddSettingsPage<Views.WarningSettingsPage>();
 
         try
@@ -60,6 +67,104 @@ public class Plugin : PluginBase
         }
 
         ScheduleWeatherMount();
+
+        try
+        {
+            InitLiveCaption(configFolder);
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Write("启动实时字幕出错：" + ex);
+        }
+
+        if (settings.AutoLocate)
+        {
+            ScheduleAutoLocate(settings);
+        }
+    }
+
+    /// <summary>启动几秒后按 IP 估一次位置，坐标真的变了才写盘并刷新。</summary>
+    private static void ScheduleAutoLocate(PluginSettings settings)
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(5000);
+                var result = await GeoLocator.LocateAsync();
+                if (!result.Ok)
+                {
+                    PluginLog.Write("自动定位失败：" + result.Error);
+                    return;
+                }
+
+                var moved = Math.Abs(settings.Latitude - result.Latitude) > 0.001 ||
+                            Math.Abs(settings.Longitude - result.Longitude) > 0.001;
+                if (!moved)
+                {
+                    PluginLog.Write("自动定位：" + result.Place + "，与当前坐标一致");
+                    return;
+                }
+
+                settings.Latitude = result.Latitude;
+                settings.Longitude = result.Longitude;
+                settings.Save();
+                PluginLog.Write($"自动定位：{result.Place}（{result.Latitude:0.####}, {result.Longitude:0.####}）");
+                _ = WarningService.Instance?.RefreshAsync(false);
+            }
+            catch (Exception ex)
+            {
+                PluginLog.Write("自动定位出错：" + ex.Message);
+            }
+        });
+    }
+
+    /// <summary>
+    /// 实时字幕（实验性功能）：读 LiveCaptionSettings.json，按设置起字幕来源，应用退出时关掉。
+    /// </summary>
+    private static void InitLiveCaption(string configFolder)
+    {
+        var path = Path.Combine(configFolder, "LiveCaptionSettings.json");
+        var caption = new LiveCaptionSettings();
+        try
+        {
+            if (File.Exists(path))
+            {
+                caption = JsonSerializer.Deserialize<LiveCaptionSettings>(File.ReadAllText(path)) ?? new LiveCaptionSettings();
+            }
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Write("实时字幕设置读取失败：" + ex.Message);
+        }
+
+        caption.PropertyChanged += (_, e) =>
+        {
+            try
+            {
+                File.WriteAllText(path, JsonSerializer.Serialize(caption, new JsonSerializerOptions { WriteIndented = true }));
+            }
+            catch (Exception ex)
+            {
+                PluginLog.Write("实时字幕设置保存失败：" + ex.Message);
+            }
+
+            // 换来源/换端口/换设备/换引擎才需重启采集，调字号之类的只重绘。
+            if (e.PropertyName is nameof(LiveCaptionSettings.SourceMode) or nameof(LiveCaptionSettings.ListenPort)
+                or nameof(LiveCaptionSettings.CaptureDeviceName) or nameof(LiveCaptionSettings.AsrEngine)
+                or nameof(LiveCaptionSettings.WhisperModel) or nameof(LiveCaptionSettings.WhisperPrompt))
+            {
+                CaptionHost.Apply(caption);
+            }
+            else
+            {
+                CaptionHost.ApplyDisplayOnly(caption);
+            }
+        };
+
+        CaptionHost.Apply(caption);
+        AppBase.Current.AppStopping += (_, _) => CaptionHost.StopSource();
+        PluginLog.Write("实时字幕已接入，当前来源：" + CaptionHost.CurrentSourceName);
     }
 
     /// <summary>

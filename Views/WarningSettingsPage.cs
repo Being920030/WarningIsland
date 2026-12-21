@@ -163,6 +163,54 @@ public class WarningSettingsPage : SettingsPageBase
         });
         root.Children.Add(Row("经度", "例如上海约 121.47。", lon));
 
+        var locateStatus = new TextBlock
+        {
+            FontSize = 12,
+            Opacity = 0.7,
+            Margin = new Thickness(0, 2, 0, 0),
+            TextWrapping = TextWrapping.Wrap,
+            Text = "位置按网络出口 IP 估算，校园网可能只能精确到城市；下面的纬度、经度仍可随时手改。"
+        };
+
+        var locateButton = new Button { Content = "自动定位坐标", Padding = new Thickness(18, 6) };
+        locateButton.Click += async (_, _) =>
+        {
+            locateButton.IsEnabled = false;
+            locateStatus.Text = "正在定位…";
+            try
+            {
+                var result = await GeoLocator.LocateAsync();
+                if (result.Ok)
+                {
+                    settings.Latitude = result.Latitude;
+                    settings.Longitude = result.Longitude;
+                    settings.Save();
+                    lat.Value = (decimal)result.Latitude;
+                    lon.Value = (decimal)result.Longitude;
+                    locateStatus.Text = $"已定位到 {result.Place}（{result.Latitude:0.####}, {result.Longitude:0.####}）";
+                    _ = WarningService.Instance?.RefreshAsync(false);
+                }
+                else
+                {
+                    locateStatus.Text = "定位失败：" + result.Error + "。可以直接手填下面的经纬度。";
+                }
+            }
+            catch (Exception ex)
+            {
+                locateStatus.Text = "定位出错：" + ex.Message;
+            }
+            finally
+            {
+                locateButton.IsEnabled = true;
+            }
+        };
+
+        root.Children.Add(Row("自动定位坐标", "点一下按当前网络估算经纬度，省得自己查地图。", locateButton));
+        root.Children.Add(Row("启动时自动定位",
+            "打开后每次启动 ClassIsland 都会重新估一次，坐标变了会覆盖手填值并立即刷新；关掉就只用手填的坐标。",
+            Toggle(settings.AutoLocate, v => { settings.AutoLocate = v; settings.Save(); })));
+        root.Children.Add(locateStatus);
+
         var radius = Num(settings.RadiusKm, 1, 500, 1, "0", 120, v =>
         {
             settings.RadiusKm = (int)v;
@@ -445,6 +493,46 @@ public class WarningSettingsPage : SettingsPageBase
                 WarningNotificationProvider.Instance?.SyncUsb();
             })));
 
+        var usbOpacity = new Slider
+        {
+            Minimum = 0.3,
+            Maximum = 1,
+            TickFrequency = 0.02,
+            IsSnapToTickEnabled = true,
+            Width = 220,
+            Value = Math.Clamp(settings.UsbPromptOpacity <= 0 ? 0.88 : settings.UsbPromptOpacity, 0.3, 1),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var usbOpacityText = new TextBlock
+        {
+            Width = 46,
+            VerticalAlignment = VerticalAlignment.Center,
+            Text = (usbOpacity.Value * 100).ToString("0") + "%"
+        };
+        usbOpacity.PropertyChanged += (_, e) =>
+        {
+            if (e.Property?.Name != "Value")
+            {
+                return;
+            }
+
+            settings.UsbPromptOpacity = usbOpacity.Value;
+            settings.Save();
+            usbOpacityText.Text = (usbOpacity.Value * 100).ToString("0") + "%";
+            UsbPromptWindow.ApplyOpacity(usbOpacity.Value);
+        };
+        var usbOpacityRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 10,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        usbOpacityRow.Children.Add(usbOpacity);
+        usbOpacityRow.Children.Add(usbOpacityText);
+        root.Children.Add(Row("提示卡透明度",
+            "插入、弹出提示卡的透明程度，拖动即时生效；100% 为完全不透明，默认 88%。",
+            usbOpacityRow));
+
         var previewReminder = new Button
         {
             Content = "预览 10 秒",
@@ -456,9 +544,29 @@ public class WarningSettingsPage : SettingsPageBase
             status.Text = "已让「U 盘下课提醒」组件显示 10 秒，没看到就先把组件加进主界面。";
         };
         root.Children.Add(Row("U 盘下课提醒（文本组件）",
-            "只在下课（课间）显示一行「下课时请注意拔下 U 盘」，上课与放学后自动隐藏、不占位置。" +
+            "课间且 U 盘还插着时才显示一行「下课时请注意拔下 U 盘」；U 盘已弹出或没插盘、上课与放学后都自动隐藏。" +
             "用法：主界面「添加组件」里选「U 盘下课提醒」。",
             previewReminder));
+
+        root.Children.Add(Row("天气预报带温馨提示",
+            "打开时天气后面跟一句蓝色提示（如「天冷了，记得添件衣服。」）；关掉只显示天气和温度，主界面更干净。",
+            Toggle(settings.WeatherTip, v =>
+            {
+                settings.WeatherTip = v;
+                settings.Save();
+                Controls.WeatherComponent.ApplyTipSetting();
+            })));
+
+        // 原「实时字幕」插件已并入这里，做成可折叠的实验性功能，平时不占版面。
+        root.Children.Add(new Expander
+        {
+            Header = "实验性功能：实时字幕",
+            IsExpanded = false,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Margin = new Thickness(0, 12, 0, 0),
+            Content = new LiveCaption.Views.LiveCaptionSettingsPanel()
+        });
 
         _loading = false;
         Content = new ScrollViewer

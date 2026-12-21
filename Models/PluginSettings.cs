@@ -82,6 +82,9 @@ public sealed class PluginSettings
 
     public double Longitude { get; set; } = 121.4737;
 
+    /// <summary>启动时按网络出口 IP 自动定位，覆盖上面两个坐标。</summary>
+    public bool AutoLocate { get; set; } = true;
+
     /// <summary>距离过滤半径（公里）。</summary>
     public int RadiusKm { get; set; } = 40;
 
@@ -106,8 +109,14 @@ public sealed class PluginSettings
     /// <summary>U 盘插入 / 拔出时弹一次原生提醒，提醒注意黑板推拉和插口。</summary>
     public bool NotifyUsb { get; set; } = true;
 
+    /// <summary>U 盘提示卡的不透明度，1 为完全不透明。</summary>
+    public double UsbPromptOpacity { get; set; } = 0.88;
+
     /// <summary>自动把组件插进主界面（没有时）。</summary>
     public bool AutoInsertComponent { get; set; } = true;
+
+    /// <summary>天气预报后面是否跟一句温馨提示。</summary>
+    public bool WeatherTip { get; set; } = true;
 
     public static PluginSettings Load(string configFolder)
     {
