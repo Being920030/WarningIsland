@@ -139,7 +139,8 @@ public class WarningComponent : ComponentBase<WarningSettings>
         if (_items.Count == 0)
         {
             _icon.IsVisible = false;
-            _text.FontSize = 14;
+            // 无预警时用主题默认字号，和主界面其他组件保持一致
+            _text.ClearValue(TextBlock.FontSizeProperty);
             _text.FontWeight = FontWeight.Normal;
             _text.Foreground = NoneBrush;
 

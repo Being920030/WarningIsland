@@ -117,16 +117,11 @@ public class WarningNotificationProvider : NotificationProviderBase
                 return;
             }
 
-            // 空气重污染只在组件里显示，不弹提醒；其余取等级最高的一条来提醒
+            // 取等级最高的一条来提醒（空气重污染、山洪、疾控提示都走原生提醒）
             WarningItem? head = null;
             var best = -1;
             foreach (var item in items)
             {
-                if (item.Category == "air")
-                {
-                    continue;
-                }
-
                 var rank = item.Level switch
                 {
                     WarningLevel.Red => 3,
@@ -173,6 +168,12 @@ public class WarningNotificationProvider : NotificationProviderBase
                 // 正文：地区 + 震级 + 预测时间 + 影响范围与防范提示
                 body = (area.Length == 0 ? "" : area + "，") + $"M{head.Magnitude:0.0} 地震" + arrival +
                        (string.IsNullOrWhiteSpace(head.Summary) ? "。" : "。" + head.Summary.Trim());
+            }
+            else if (head.Category == "health")
+            {
+                // 公共卫生事件没有红黄蓝等级口径，标题用「公共卫生事件 · 2026年12月」
+                title = head.ShortText;
+                body = string.IsNullOrWhiteSpace(head.Summary) ? title : head.Summary.Trim();
             }
             else if (head.Category is "geohazard" or "typhoon")
             {

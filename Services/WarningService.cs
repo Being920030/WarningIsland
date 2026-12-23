@@ -208,29 +208,40 @@ public sealed class WarningService
             else if (source == SourceAuto)
             {
                 // 自动：两边都拉，各自按地区过滤；一边有、另一边没有就用有的一边
-                async Task<List<WarningItem>> SafeFetchAsync(Func<Task<List<WarningItem>>> fetch, string label)
+                async Task<(List<WarningItem> Items, bool Ok)> SafeFetchAsync(
+                    Func<Task<List<WarningItem>>> fetch, string label)
                 {
                     try
                     {
-                        return await fetch().ConfigureAwait(false);
+                        return (await fetch().ConfigureAwait(false), true);
                     }
                     catch (Exception ex)
                     {
                         PluginLog.Write("自动模式：" + label + "失败 " + ex.Message);
-                        return new List<WarningItem>();
+                        return (new List<WarningItem>(), false);
                     }
                 }
 
                 var cmgTask = SafeFetchAsync(FetchCmgAsync, "国家应急广播");
                 var wxTask = SafeFetchAsync(FetchWeatherAsync, "中国天气网");
-                await Task.WhenAll(cmgTask, wxTask).ConfigureAwait(false);
+                var nmcTask = SafeFetchAsync(() => FetchNmccAsync(), "中央气象台");
+                await Task.WhenAll(cmgTask, wxTask, nmcTask).ConfigureAwait(false);
 
-                var cmgAll = cmgTask.Result;
-                var wxAll = wxTask.Result;
+                var cmgAll = cmgTask.Result.Items;
+                var wxAll = wxTask.Result.Items;
+                var wxOk = wxTask.Result.Ok;
                 weather = cmgAll.Concat(wxAll).ToList();
 
                 var cmgMatched = Filter(cmgAll, true);
+                if (_settings.VerifyWithWeather && wxOk)
+                {
+                    cmgMatched = VerifyAgainstWeather(cmgMatched, wxAll, nmcTask.Result.Items);
+                }
+
                 var wxMatched = Filter(wxAll, true);
+
+                cmgMatched = Dedup(cmgMatched);
+                wxMatched = Dedup(wxMatched);
 
                 if (cmgMatched.Count == 0 && wxMatched.Count > 0)
                 {
@@ -260,6 +271,7 @@ public sealed class WarningService
             }
             else
             {
+                var fromCmg = true;
                 try
                 {
                     weather = await FetchCmgAsync().ConfigureAwait(false);
@@ -269,10 +281,34 @@ public sealed class WarningService
                 {
                     PluginLog.Write("国家应急广播接口失败，回退中国天气网：" + ex.Message);
                     sourceName = "中国天气网";
+                    fromCmg = false;
                     weather = await FetchWeatherAsync().ConfigureAwait(false);
                 }
 
                 matched = Filter(weather, true);
+
+                if (fromCmg && _settings.VerifyWithWeather)
+                {
+                    try
+                    {
+                        var wxCheck = await FetchWeatherAsync().ConfigureAwait(false);
+                        var nmcCheck = new List<WarningItem>();
+                        try
+                        {
+                            nmcCheck = await FetchNmccAsync().ConfigureAwait(false);
+                        }
+                        catch (Exception ex)
+                        {
+                            PluginLog.Write("中央气象台核对源获取失败：" + ex.Message);
+                        }
+
+                        matched = VerifyAgainstWeather(matched, wxCheck, nmcCheck);
+                    }
+                    catch (Exception ex)
+                    {
+                        PluginLog.Write("天气网核对失败，本次按应急广播原样显示：" + ex.Message);
+                    }
+                }
             }
 
             var quakes = new List<WarningItem>();
@@ -350,7 +386,54 @@ public sealed class WarningService
                 }
                 catch (Exception ex)
                 {
-                    PluginLog.Write("空气质量获取失败：" + ex.Message);
+                    PluginLog.Write("空气重污染预警获取失败：" + ex.Message);
+                }
+            }
+
+            if (_settings.UseMountainFlood)
+            {
+                try
+                {
+                    var flood = await FetchMountainFloodAsync().ConfigureAwait(false);
+                    if (flood != null)
+                    {
+                        extras.AddRange(Filter(new List<WarningItem> { flood }, false));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    PluginLog.Write("山洪灾害气象预警获取失败：" + ex.Message);
+                }
+            }
+
+            if (_settings.UseNmccAll)
+            {
+                try
+                {
+                    var nmccAll = await FetchNmccAllAsync().ConfigureAwait(false);
+                    var nmccHits = Filter(nmccAll, true);
+                    PluginLog.Write($"中央气象台全量预警：{nmccAll.Count} 条，命中本地 {nmccHits.Count} 条");
+                    extras.AddRange(nmccHits);
+                }
+                catch (Exception ex)
+                {
+                    PluginLog.Write("中央气象台全量预警获取失败：" + ex.Message);
+                }
+            }
+
+            if (_settings.UseCdcTip)
+            {
+                try
+                {
+                    var cdc = await FetchCdcAsync().ConfigureAwait(false);
+                    if (cdc != null)
+                    {
+                        extras.Add(cdc);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    PluginLog.Write("公共卫生事件获取失败：" + ex.Message);
                 }
             }
 
@@ -360,6 +443,9 @@ public sealed class WarningService
                 .OrderByDescending(w => w.Level)
                 .ThenBy(w => w.Area, StringComparer.Ordinal)
                 .ToList();
+
+            // 应急广播、天气网、中央气象台三路会有同一条预警，按显示文本去重
+            ordered = Dedup(ordered);
 
             var fresh = new List<WarningItem>();
             if (_seenIds.Count > 0)
@@ -982,30 +1068,344 @@ public sealed class WarningService
         return WarningItem.FromGeohazard(area, level, "地质灾害气象风险预警", summary);
     }
 
-    /// <summary>空气质量：按设置的经纬度取 PM2.5，超过阈值才算一条。</summary>
+    /// <summary>空气重污染预警：按经纬度取未来 24~48 小时 PM2.5，折算 AQI 后分级，只有达到预案条件才算一条。</summary>
     private async Task<WarningItem?> FetchAirAsync()
     {
         var lat = _settings.Latitude.ToString("0.0000");
         var lon = _settings.Longitude.ToString("0.0000");
         var url = $"https://air-quality-api.open-meteo.com/v1/air-quality?latitude={lat}&longitude={lon}" +
-                  "&current=pm2_5";
+                  "&current=pm2_5&hourly=pm2_5&forecast_days=3&timezone=Asia%2FShanghai";
 
         var json = await GetAsync(url, null).ConfigureAwait(false);
         using var doc = JsonDocument.Parse(json);
-        if (!doc.RootElement.TryGetProperty("current", out var current) ||
-            !current.TryGetProperty("pm2_5", out var pmElement) ||
-            !pmElement.TryGetDouble(out var pm25))
+
+        var hourly = new List<int>();
+        if (doc.RootElement.TryGetProperty("hourly", out var hourlyElement) &&
+            hourlyElement.TryGetProperty("pm2_5", out var pmList) &&
+            pmList.ValueKind == JsonValueKind.Array)
         {
-            return null;
+            foreach (var item in pmList.EnumerateArray())
+            {
+                hourly.Add(item.ValueKind == JsonValueKind.Number ? AqiFromPm25(item.GetDouble()) : 0);
+            }
         }
 
-        if (pm25 < Math.Max(10, _settings.AirPm25Threshold))
+        var currentAqi = 0;
+        if (doc.RootElement.TryGetProperty("current", out var current) &&
+            current.TryGetProperty("pm2_5", out var pmElement) &&
+            pmElement.TryGetDouble(out var pm25))
         {
+            currentAqi = AqiFromPm25(pm25);
+        }
+
+        if (hourly.Count == 0)
+        {
+            hourly.Add(currentAqi);
+        }
+
+        int Cnt(int hours, int threshold)
+        {
+            return hourly.Take(Math.Min(hours, hourly.Count)).Count(a => a >= threshold);
+        }
+
+        var max24 = hourly.Take(Math.Min(24, hourly.Count)).DefaultIfEmpty(0).Max();
+        var h200In24 = Cnt(24, 200);
+        var h200In48 = Cnt(48, 200);
+        var h300In72 = Cnt(72, 300);
+
+        WarningLevel level;
+        string basis;
+        if (h200In48 >= 24 && h300In72 >= 12)
+        {
+            level = WarningLevel.Red;
+            basis = $"未来 48 小时有 {h200In48} 小时 AQI≥200，其中 {h300In72} 小时 AQI≥300";
+        }
+        else if (h200In48 >= 24)
+        {
+            level = WarningLevel.Orange;
+            basis = $"未来 48 小时有 {h200In48} 小时 AQI≥200";
+        }
+        else if (h200In24 >= 12)
+        {
+            level = WarningLevel.Yellow;
+            basis = $"未来 24 小时有 {h200In24} 小时 AQI≥200";
+        }
+        else
+        {
+            PluginLog.Write($"空气：实测 AQI {currentAqi}，未来 24 小时最高 {max24}，" +
+                            $"AQI≥200 合计 {h200In48} 小时（48 小时内），未达重污染预警条件");
             return null;
         }
 
         var place = string.IsNullOrWhiteSpace(_settings.AirPlace) ? _settings.RegionCity ?? "" : _settings.AirPlace;
-        return WarningItem.FromAir(pm25, place);
+        var note = $"实测 AQI {currentAqi}，未来 24 小时最高 {max24}；{basis}，按《上海市空气重污染专项应急预案》分级";
+        return WarningItem.FromAirPollution(Math.Max(currentAqi, max24), level, place, note);
+    }
+
+    /// <summary>PM2.5 浓度（μg/m³）按 HJ 633-2012 折算 AQI。</summary>
+    private static int AqiFromPm25(double pm)
+    {
+        if (pm <= 0)
+        {
+            return 0;
+        }
+
+        (double Low, double High, int IndexLow, int IndexHigh)[] segments =
+        {
+            (0, 35, 0, 50),
+            (35, 75, 50, 100),
+            (75, 115, 100, 150),
+            (115, 150, 150, 200),
+            (150, 250, 200, 300),
+            (250, 350, 300, 400),
+            (350, 500, 400, 500)
+        };
+
+        foreach (var segment in segments)
+        {
+            if (pm <= segment.High)
+            {
+                return (int)Math.Round(
+                    (segment.IndexHigh - segment.IndexLow) / (segment.High - segment.Low) * (pm - segment.Low) +
+                    segment.IndexLow);
+            }
+        }
+
+        return 500;
+    }
+
+    /// <summary>山洪灾害气象预警（水利部 + 中国气象局联合发布），页面长期保留最后一期，按有效期过滤。</summary>
+    private async Task<WarningItem?> FetchMountainFloodAsync()
+    {
+        var html = await GetAsync("https://www.nmc.cn/publish/mountainflood.html", "http://www.nmc.cn/")
+            .ConfigureAwait(false);
+
+        var text = Regex.Replace(html, "<[^>]+>", " ");
+        text = Regex.Replace(text, @"\s+", " ");
+
+        // 正文是「预计，10月23日20时至24日20时，浙江东部等地局部地区可能发生山洪灾害（蓝色预警）」
+        var risk = Regex.Match(text,
+            @"(?<area>[\u4e00-\u9fa5、，]{2,30}?)(?:等地)?(?:局部地区|部分地区|地区)?可能发生山洪灾害" +
+            @"[（(](?<color>红|橙|黄|蓝)色预警[）)]");
+        if (!risk.Success)
+        {
+            return null;
+        }
+
+        var level = risk.Groups["color"].Value switch
+        {
+            "红" => WarningLevel.Red,
+            "橙" => WarningLevel.Orange,
+            "黄" => WarningLevel.Yellow,
+            _ => WarningLevel.Blue
+        };
+
+        var dateMatch = Regex.Match(text, @"(?<month>\d{1,2})月(?<day>\d{1,2})日(?<hour>\d{1,2})时(?:联合)?发布");
+        if (!dateMatch.Success)
+        {
+            dateMatch = Regex.Match(text, @"预计[，,]?\s*(?<month>\d{1,2})月(?<day>\d{1,2})日(?<hour>\d{1,2})时至");
+        }
+
+        if (dateMatch.Success)
+        {
+            var month = int.Parse(dateMatch.Groups["month"].Value);
+            var day = int.Parse(dateMatch.Groups["day"].Value);
+            var now = DateTime.Now;
+            var issued = new DateTime(now.Year, month, day);
+            if (issued > now.AddDays(1))
+            {
+                issued = issued.AddYears(-1);
+            }
+
+            if ((now - issued).TotalDays > Math.Max(1, _settings.MountainFloodMaxAgeDays))
+            {
+                PluginLog.Write($"山洪预警是 {month} 月 {day} 日发布的，已超过 {_settings.MountainFloodMaxAgeDays} 天，跳过");
+                return null;
+            }
+        }
+
+        var area = risk.Groups["area"].Value.Trim();
+        if (area.Length == 0)
+        {
+            area = "全国";
+        }
+
+        var summary = "";
+        var full = Regex.Match(text, @"水利部和?中国气象局.{0,240}?（(?:红|橙|黄|蓝)色预警）");
+        if (full.Success)
+        {
+            summary = Regex.Replace(full.Value, @"\s+", "").Trim();
+        }
+        else
+        {
+            var from = Math.Max(0, risk.Index - 60);
+            summary = Regex.Replace(text.Substring(from, Math.Min(240, text.Length - from)), @"\s+", "").Trim();
+        }
+
+        return WarningItem.FromMountainFlood(area, level, "山洪灾害气象预警", summary);
+    }
+
+    /// <summary>大范围关键词：命中才认为公共卫生事件影响范围较大。</summary>
+    private static readonly string[] WideSpreadWords =
+    {
+        "多个省份", "多省份", "多省", "跨省", "跨地区", "大范围", "波及", "多地", "区域流行", "全国性"
+    };
+
+    /// <summary>公共卫生事件关键词：和范围词同时出现才算一条。</summary>
+    private static readonly string[] PublicHealthWords =
+    {
+        "突发公共卫生事件", "暴发", "聚集性疫情", "流行", "疫情", "传染病"
+    };
+
+    /// <summary>中国疾控中心公共卫生事件：只保留影响范围较大的一条，普通月度提示不提醒也不显示。</summary>
+    private async Task<WarningItem?> FetchCdcAsync()
+    {
+        var html = await GetAsync("https://www.chinacdc.cn/jkts/", null).ConfigureAwait(false);
+
+        var matches = Regex.Matches(html, @"<h6><a href='(?<url>[^']+)'[^>]*>(?<title>[^<]{4,80})</a></h6>");
+        foreach (Match match in matches)
+        {
+            var title = Regex.Replace(match.Groups["title"].Value, @"\s+", "").Trim();
+            if (!title.Contains("提示", StringComparison.Ordinal) &&
+                !title.Contains("预警", StringComparison.Ordinal) &&
+                !title.Contains("事件", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var href = match.Groups["url"].Value.Trim();
+            var link = href;
+            try
+            {
+                link = new Uri(new Uri("https://www.chinacdc.cn/jkts/"), href).ToString();
+            }
+            catch
+            {
+                // 保留原始相对路径
+            }
+
+            var dateMatch = Regex.Match(href, @"t(?<y>\d{4})(?<m>\d{2})(?<d>\d{2})_");
+            var issued = DateTime.MinValue;
+            if (dateMatch.Success)
+            {
+                issued = new DateTime(
+                    int.Parse(dateMatch.Groups["y"].Value),
+                    int.Parse(dateMatch.Groups["m"].Value),
+                    int.Parse(dateMatch.Groups["d"].Value));
+
+                var age = (DateTime.Now.Date - issued.Date).TotalDays;
+                if (age > Math.Max(1, _settings.CdcTipMaxAgeDays))
+                {
+                    PluginLog.Write($"公共卫生事件（{title}）已发布 {age:0} 天，超过 {_settings.CdcTipMaxAgeDays} 天，跳过");
+                    return null;
+                }
+            }
+
+            // 只有影响范围较大的事件才提醒、才显示：读正文找「多个省份 / 跨省 / 大范围 / 波及」这类说法
+            var body = "";
+            try
+            {
+                var article = await GetAsync(link, null).ConfigureAwait(false);
+                var marker = article.IndexOf("id=\"articleCon\"", StringComparison.Ordinal);
+                var slice = marker >= 0
+                    ? article.Substring(marker, Math.Min(30000, article.Length - marker))
+                    : article;
+                body = Regex.Replace(slice, "<[^>]+>", " ");
+                body = Regex.Replace(body, @"\s+", " ");
+            }
+            catch (Exception ex)
+            {
+                PluginLog.Write("公共卫生事件正文读取失败：" + ex.Message);
+            }
+
+            var scopeHit = WideSpreadWords.FirstOrDefault(k => body.Contains(k, StringComparison.Ordinal));
+            var eventHit = PublicHealthWords.FirstOrDefault(k => body.Contains(k, StringComparison.Ordinal));
+            if (scopeHit == null || eventHit == null)
+            {
+                PluginLog.Write($"公共卫生事件（{title}）影响范围未达较大（未同时出现范围词与事件词），不提醒也不显示");
+                return null;
+            }
+
+            var summary = $"中国疾病预防控制中心 {(issued == DateTime.MinValue ? "" : issued.ToString("yyyy-MM-dd") + " 发布：")}" +
+                          $"正文涉及「{scopeHit}」，属影响范围较大的公共卫生事件，点击查看原文";
+            return WarningItem.FromCdc(title, link, summary.Trim());
+        }
+
+        return null;
+    }
+
+    /// <summary>中央气象台全国预警列表（补充源）。</summary>
+    private async Task<List<WarningItem>> FetchNmccAllAsync()
+    {
+        var result = new List<WarningItem>();
+        var city = (_settings.RegionCity ?? "").Trim();
+
+        if (city.Length > 0)
+        {
+            result.AddRange(await FetchNmccPageAsync(city, 1).ConfigureAwait(false));
+        }
+
+        if (result.Count == 0)
+        {
+            result.AddRange(await FetchNmccPageAsync("", 2).ConfigureAwait(false));
+        }
+
+        return result;
+    }
+
+    private async Task<List<WarningItem>> FetchNmccPageAsync(string province, int pages)
+    {
+        var result = new List<WarningItem>();
+        var encoded = Uri.EscapeDataString(province);
+
+        for (var page = 1; page <= pages; page++)
+        {
+            var url = $"http://www.nmc.cn/rest/findAlarm?pageNo={page}&pageSize=100&signaltype=&signallevel=&province={encoded}";
+            string json;
+            try
+            {
+                json = await GetAsync(url, "http://www.nmc.cn/publish/alarm.html").ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                PluginLog.Write($"中央气象台预警第 {page} 页获取失败：" + ex.Message);
+                break;
+            }
+
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("data", out var data) ||
+                !data.TryGetProperty("page", out var pageElement) ||
+                !pageElement.TryGetProperty("list", out var list) ||
+                list.ValueKind != JsonValueKind.Array)
+            {
+                break;
+            }
+
+            var count = 0;
+            foreach (var row in list.EnumerateArray())
+            {
+                count++;
+                var title = GetString(row, "title");
+                if (title.Length == 0 ||
+                    title.Contains("解除", StringComparison.Ordinal) ||
+                    title.Contains("健康气象风险", StringComparison.Ordinal) ||
+                    title.Contains("脑卒中", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var path = GetString(row, "url");
+                var detail = path.Length == 0 ? "" : "http://www.nmc.cn" + path;
+                result.Add(WarningItem.FromCmg(GetString(row, "alertid"), title, "", detail, ""));
+            }
+
+            if (count < 100)
+            {
+                break;
+            }
+        }
+
+        return result;
     }
 
     private static async Task<string> GetAsync(string url, string? referer)
@@ -1030,6 +1430,159 @@ public sealed class WarningService
             JsonValueKind.Number => element.ToString(),
             _ => fallback
         };
+    }
+
+    /// <summary>
+    /// 用中国天气网核对应急广播的条目：同地区、同预警类型在天气网已经找不到，说明这条预警已解除 / 过期，
+    /// 只是应急广播那边作为「发布」新闻一直挂着，这里把它丢掉。
+    /// 天气网一条都没有（接口故障或全国无预警）时跳过核对，避免把全部条目误判成失效。
+    /// </summary>
+    private static List<WarningItem> VerifyAgainstWeather(List<WarningItem> cmgItems,
+        List<WarningItem> weatherItems, List<WarningItem>? nmcItems = null)
+    {
+        if (cmgItems.Count == 0)
+        {
+            return cmgItems;
+        }
+
+        if (weatherItems == null || weatherItems.Count == 0)
+        {
+            PluginLog.Write($"天气网核对：天气网当前 0 条预警，跳过核对，应急广播 {cmgItems.Count} 条原样显示");
+            return cmgItems;
+        }
+
+        var nmc = nmcItems ?? new List<WarningItem>();
+        var kept = new List<WarningItem>();
+        var dropped = new List<string>();
+        var keptByNmc = 0;
+
+        foreach (var item in cmgItems)
+        {
+            var kind = NormalizeKind(item.Kind);
+            var aliveByWeather = weatherItems.Any(w =>
+                SameKind(kind, NormalizeKind(w.Kind)) && SameArea(item.Area, w.Area));
+
+            if (aliveByWeather)
+            {
+                kept.Add(item);
+                continue;
+            }
+
+            // 天气网没收录时再问一次中央气象台：它还挂着就说明没解除，保留。
+            var aliveByNmc = nmc.Any(w =>
+                SameKind(kind, NormalizeKind(w.Kind)) && SameArea(item.Area, w.Area));
+
+            if (aliveByNmc)
+            {
+                kept.Add(item);
+                keptByNmc++;
+                continue;
+            }
+
+            dropped.Add($"{item.Area}{item.Kind}{item.LevelText}预警");
+        }
+
+        var nmcNote = keptByNmc > 0 ? $"其中 {keptByNmc} 条由中央气象台确认仍有效" : "";
+        PluginLog.Write(dropped.Count > 0
+            ? $"天气网核对：应急广播 {cmgItems.Count} 条里 {dropped.Count} 条在天气网和中央气象台都已无对应预警，按已解除丢弃" +
+              (nmcNote.Length > 0 ? $"（{nmcNote}）" : "") + "：" +
+              string.Join("、", dropped.Take(6)) + (dropped.Count > 6 ? " 等" : "")
+            : $"天气网核对：应急广播 {cmgItems.Count} 条全部仍有对应预警" + (nmcNote.Length > 0 ? $"（{nmcNote}）" : ""));
+
+        return kept;
+    }
+
+    /// <summary>
+    /// 中央气象台预警列表（www.nmc.cn/rest/findAlarm），按设置的城市过滤。
+    /// 用作天气网之外的第二核对源：天气网没收录、但中央气象台还挂着的预警不判失效。
+    /// 注意：实测上海的气象预警不进这个列表（province=上海市 返回 0 条），对上海只会是空列表。
+    /// </summary>
+    private async Task<List<WarningItem>> FetchNmccAsync()
+    {
+        var result = new List<WarningItem>();
+        var province = (_settings.RegionCity ?? "").Trim();
+        if (province.Length == 0)
+        {
+            return result;
+        }
+
+        var encoded = Uri.EscapeDataString(province);
+        var url = $"http://www.nmc.cn/rest/findAlarm?pageNo=1&pageSize=50&signaltype=&signallevel=&province={encoded}";
+
+        var json = await GetAsync(url, "http://www.nmc.cn/publish/alarm.html").ConfigureAwait(false);
+        using var doc = JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty("data", out var data) ||
+            !data.TryGetProperty("page", out var page) ||
+            !page.TryGetProperty("list", out var list) ||
+            list.ValueKind != JsonValueKind.Array)
+        {
+            return result;
+        }
+
+        foreach (var row in list.EnumerateArray())
+        {
+            var title = GetString(row, "title");
+            if (title.Length == 0 || title.Contains("解除", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var path = GetString(row, "url");
+            var detail = path.Length == 0 ? "" : "http://www.nmc.cn" + path;
+            result.Add(WarningItem.FromCmg(GetString(row, "alertid"), title, "", detail, ""));
+        }
+
+        return result;
+    }
+
+    /// <summary>去掉「预警 / 信号」后缀，方便两边对预警类型。</summary>
+    private static string NormalizeKind(string kind)
+    {
+        return (kind ?? "").Trim()
+            .Replace("预警信号", "")
+            .Replace("预警", "")
+            .Replace("信号", "")
+            .Trim();
+    }
+
+    private static bool SameKind(string a, string b)
+    {
+        // 有一边解析不出类型时只按地区判断，宁可多留也不误删。
+        if (a.Length == 0 || b.Length == 0)
+        {
+            return true;
+        }
+
+        return string.Equals(a, b, StringComparison.Ordinal)
+               || a.Contains(b, StringComparison.Ordinal)
+               || b.Contains(a, StringComparison.Ordinal);
+    }
+
+    /// <summary>地区名互相包含即算同一地区（「上海市」与「上海市浦东新区」）。</summary>
+    private static bool SameArea(string a, string b)
+    {
+        a = (a ?? "").Trim();
+        b = (b ?? "").Trim();
+        if (a.Length == 0 || b.Length == 0)
+        {
+            return false;
+        }
+
+        if (string.Equals(a, b, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        var shorter = a.Length <= b.Length ? a : b;
+        var longer = a.Length <= b.Length ? b : a;
+        return shorter.Length >= 3 && longer.Contains(shorter, StringComparison.Ordinal);
+    }
+
+    /// <summary>同一条预警会同时出现在应急广播、天气网、中央气象台，按「显示文本 + 地区」去重。</summary>
+    private static List<WarningItem> Dedup(List<WarningItem> items)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        return items.Where(w => seen.Add(w.ShortText + "|" + w.Area)).ToList();
     }
 
     private List<WarningItem> Filter(List<WarningItem> items, bool strictDistrict)

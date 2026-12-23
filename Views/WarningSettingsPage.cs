@@ -270,11 +270,16 @@ public class WarningSettingsPage : SettingsPageBase
         root.Children.Add(Row("无预警时隐藏组件", "关闭时没有预警会显示一行灰色「无预警」；打开则整段不显示。",
             Toggle(settings.HideWhenNone, v => { settings.HideWhenNone = v; settings.Save(); })));
 
-        root.Children.Add(Row("新预警时弹提醒", "检测到本地新预警时，额外弹一次 ClassIsland 原生提醒。",
+        root.Children.Add(Row("新预警时弹原生提醒",
+            "检测到本地新预警时，用 ClassIsland 原生通知弹一次（标题按发布台口径，正文是发布原文）。默认开。",
             Toggle(settings.NativeNotify, v => { settings.NativeNotify = v; settings.Save(); })));
 
         root.Children.Add(Row("自动放进主界面", "主界面里没有这个组件时自动插入到第一行，重启后生效。",
             Toggle(settings.AutoInsertComponent, v => { settings.AutoInsertComponent = v; settings.Save(); })));
+
+        root.Children.Add(Row("自动把天气预报放进主界面",
+            "默认关：不再自动把「天气预报」塞到第一行末尾，需要时在编辑模式下手动添加。",
+            Toggle(settings.AutoMountWeather, v => { settings.AutoMountWeather = v; settings.Save(); })));
 
         root.Children.Add(SectionTitle("地震"));
 
@@ -354,17 +359,47 @@ public class WarningSettingsPage : SettingsPageBase
         root.Children.Add(Row("地质灾害有效期（天）",
             "预警稿发布超过这么多天就当过期不显示，默认 7 天。", geohazardAge));
 
-        root.Children.Add(Row("空气重污染",
-            "按上面的经纬度取实时 PM2.5，达到阈值才显示，形如「空气 PM2.5 168 · 上海市」。",
+        root.Children.Add(Row("空气重污染预警",
+            "按上面的经纬度取未来 24~48 小时 PM2.5 折算 AQI，按上海预案分级（黄/橙/红），没到条件不显示。",
             Toggle(settings.UseAirQuality, v => { settings.UseAirQuality = v; settings.Save(); })));
 
-        var airThreshold = Num(settings.AirPm25Threshold, 10, 500, 10, "0", 120, v =>
+        root.Children.Add(Row("山洪灾害气象预警",
+            "水利部 + 中国气象局联合发布，取中央气象台山洪页面；页面长期保留旧稿，超过有效期不显示。",
+            Toggle(settings.UseMountainFlood, v => { settings.UseMountainFlood = v; settings.Save(); })));
+
+        var floodAge = Num(settings.MountainFloodMaxAgeDays, 1, 30, 1, "0", 120, v =>
         {
-            settings.AirPm25Threshold = (int)v;
+            settings.MountainFloodMaxAgeDays = (int)v;
             settings.Save();
         });
-        root.Children.Add(Row("PM2.5 阈值",
-            "默认 150（国内重度污染起点）；调到 115 会连中度污染一起报。", airThreshold));
+        root.Children.Add(Row("山洪预警有效期（天）",
+            "预警稿发布超过这么多天就当过期不显示，默认 3 天。", floodAge));
+
+        root.Children.Add(Row("中央气象台全国预警",
+            "补充源：把中央气象台预警列表里和本地相关的都收进来；和应急广播重复的自动合并。",
+            Toggle(settings.UseNmccAll, v => { settings.UseNmccAll = v; settings.Save(); })));
+
+        root.Children.Add(Row("公共卫生事件",
+            "突发公共卫生事件预警走国突系统，个人拿不到接口；这里改用中国疾控中心最新一条提示来替代。",
+            Toggle(settings.UseCdcTip, v => { settings.UseCdcTip = v; settings.Save(); })));
+
+        var cdcAge = Num(settings.CdcTipMaxAgeDays, 1, 365, 5, "0", 120, v =>
+        {
+            settings.CdcTipMaxAgeDays = (int)v;
+            settings.Save();
+        });
+        root.Children.Add(Row("疾控提示有效期（天）",
+            "疾控多为月度发布，默认 30 天。", cdcAge));
+
+        root.Children.Add(Row("用天气网核对是否已解除",
+            "应急广播的预警新闻不会随预警失效自动撤下，打开后每次刷新都拿中国天气网比对：" +
+            "同地区、同类型在天气网已经找不到的，按已解除处理、不再显示。默认开。",
+            Toggle(settings.VerifyWithWeather, v =>
+            {
+                settings.VerifyWithWeather = v;
+                settings.Save();
+                WarningService.Instance?.RefreshAsync(true);
+            })));
 
         root.Children.Add(SectionTitle("数据"));
 
@@ -405,7 +440,8 @@ public class WarningSettingsPage : SettingsPageBase
 
         var testNames = new[]
         {
-            "气象预警（原文）", "地震", "台风（带预测）", "地质灾害", "空气重污染", "U盘插入提醒", "U盘弹出提醒"
+            "气象预警（原文）", "地震", "台风（带预测）", "地质灾害", "空气重污染",
+            "山洪灾害气象预警", "公共卫生事件", "U盘插入提醒", "U盘弹出提醒"
         };
         var testBox = new ComboBox
         {
@@ -424,7 +460,7 @@ public class WarningSettingsPage : SettingsPageBase
         {
             var index = Math.Clamp(testBox.SelectedIndex, 0, testNames.Length - 1);
 
-            if (index is 5 or 6)
+            if (index is 7 or 8)
             {
                 var letters = UsbWatchService.CurrentLetters();
                 if (letters.Length == 0)
@@ -432,8 +468,8 @@ public class WarningSettingsPage : SettingsPageBase
                     letters = "E:";
                 }
 
-                WarningNotificationProvider.Instance?.ShowUsb(index == 5, letters);
-                status.Text = "已发送测试：" + (index == 5 ? "U盘插入提醒" : "U盘弹出提醒") + "。";
+                WarningNotificationProvider.Instance?.ShowUsb(index == 7, letters);
+                status.Text = "已发送测试：" + testNames[index] + "。";
                 return;
             }
 
@@ -451,8 +487,8 @@ public class WarningSettingsPage : SettingsPageBase
         };
         testPanel.Children.Add(testBox);
         testPanel.Children.Add(testButton);
-        root.Children.Add(Row("发送测试",
-            "弹出一条模拟预警，标题和正文都用原文样例；用来检查配色、轮播和原生提醒，不影响真实数据。",
+        root.Children.Add(Row("预览原生提醒",
+            "选一种预警再点「发送测试」：组件会显示这条，同时用 ClassIsland 原生提醒弹一次，用来预览配色、轮播和原生提醒样式，不影响真实数据。",
             testPanel));
 
         var refreshButton = new Button
@@ -584,6 +620,10 @@ public class WarningSettingsPage : SettingsPageBase
         3 => WarningItem.FromGeohazard("海南东南部部分地区", WarningLevel.Yellow, "地质灾害气象风险预警",
             "自然资源部与中国气象局2026年12月18日18时联合发布地质灾害气象风险预警：预计，12月18日20时至19日20时，海南东南部部分地区发生地质灾害的气象风险较高（黄色预警）。"),
         4 => WarningItem.FromAir(168, "上海市浦东新区"),
+        5 => WarningItem.FromMountainFlood("浙江东部、上海南部", WarningLevel.Blue, "山洪灾害气象预警",
+            "水利部和中国气象局2026年12月23日18时联合发布蓝色山洪灾害气象预警：预计，12月23日20时至24日20时，浙江东部、上海南部等地局部地区可能发生山洪灾害（蓝色预警）。"),
+        6 => WarningItem.FromCdc("2026年12月健康风险提示", "https://www.chinacdc.cn/jkts/",
+            "中国疾病预防控制中心 2026-12-01 发布：12月需重点防范流感、诺如病毒感染性腹泻、水痘等呼吸道和肠道传染病，注意手卫生与开窗通风。"),
         _ => new WarningItem
         {
             Id = "test-weather",

@@ -21,6 +21,12 @@ public sealed class PluginSettings
     /// <summary>数据源地址（中国气象局公开预警接口，作备用）。</summary>
     public string ProviderUrl { get; set; } = "http://product.weather.com.cn/alarm/grepalarm_cn.php";
 
+    /// <summary>
+    /// 用中国天气网核对：应急广播里还挂着、但天气网同地区已没有同类预警的，视为已解除，不再显示。
+    /// 应急广播的「发布」新闻不会随预警失效自动撤下，只有这个核对才能清掉过期条目。
+    /// </summary>
+    public bool VerifyWithWeather { get; set; } = true;
+
     /// <summary>是否同时显示中国地震台网的地震信息。</summary>
     public bool UseQuake { get; set; } = true;
 
@@ -51,7 +57,7 @@ public sealed class PluginSettings
     /// <summary>地质灾害预警的有效期（天），超过就当过期不显示。</summary>
     public int GeohazardMaxAgeDays { get; set; } = 7;
 
-    /// <summary>是否显示空气重污染提示。</summary>
+    /// <summary>是否显示空气重污染预警（按 AQI 分级）。</summary>
     public bool UseAirQuality { get; set; } = true;
 
     /// <summary>PM2.5 达到多少才显示（国内 115 起算中度、150 起算重度）。</summary>
@@ -59,6 +65,24 @@ public sealed class PluginSettings
 
     /// <summary>空气质量取数用的地名，仅用于显示。</summary>
     public string AirPlace { get; set; } = "";
+
+    /// <summary>是否显示山洪灾害气象预警（水利部 + 中国气象局）。</summary>
+    public bool UseMountainFlood { get; set; } = true;
+
+    /// <summary>山洪预警的有效期（天），页面长期保留旧内容，超过就当过期不显示。</summary>
+    public int MountainFloodMaxAgeDays { get; set; } = 3;
+
+    /// <summary>是否把中央气象台全国预警列表作为补充源。</summary>
+    public bool UseNmccAll { get; set; } = true;
+
+    /// <summary>是否显示中国疾控中心的公共卫生事件（公共卫生类，无官方预警接口时的替代）。</summary>
+    public bool UseCdcTip { get; set; } = true;
+
+    /// <summary>公共卫生事件的有效期（天），超过就当过期不显示。</summary>
+    public int CdcTipMaxAgeDays { get; set; } = 30;
+
+    /// <summary>是否在启动时把天气预报组件自动放进主界面第一行；默认关，需要时手动加。</summary>
+    public bool AutoMountWeather { get; set; }
 
     /// <summary>选中的城市名，例如「上海市」；空表示不限地区。</summary>
     public string RegionCity { get; set; } = "上海市";
@@ -104,7 +128,7 @@ public sealed class PluginSettings
     public bool ShowArea { get; set; } = true;
 
     /// <summary>接到新预警时额外弹一次 ClassIsland 原生提醒。</summary>
-    public bool NativeNotify { get; set; }
+    public bool NativeNotify { get; set; } = true;
 
     /// <summary>U 盘插入 / 拔出时弹一次原生提醒，提醒注意黑板推拉和插口。</summary>
     public bool NotifyUsb { get; set; } = true;

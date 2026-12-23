@@ -66,7 +66,10 @@ public class Plugin : PluginBase
             PluginLog.Write("启动天气服务出错：" + ex);
         }
 
-        ScheduleWeatherMount();
+        if (settings.AutoMountWeather)
+        {
+            ScheduleWeatherMount();
+        }
 
         try
         {

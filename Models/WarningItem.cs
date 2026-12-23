@@ -63,6 +63,7 @@ public sealed class WarningItem
     {
         "quake" => $"地震 M{Magnitude:0.0}",
         "typhoon" or "air" => string.IsNullOrEmpty(Kind) ? Title : Kind + " " + Title,
+        "health" => string.IsNullOrEmpty(Title) ? Kind : Kind + " · " + Title,
         _ => string.IsNullOrEmpty(Kind)
             ? (string.IsNullOrEmpty(LevelText) ? Title : LevelText + "预警")
             : Kind + LevelText + "预警"
@@ -326,6 +327,65 @@ public sealed class WarningItem
             Title = $"PM2.5 {pm25:0}",
             Area = place,
             Level = level
+        };
+    }
+
+    /// <summary>水利部 + 中国气象局联合发布的山洪灾害气象预警。</summary>
+    public static WarningItem FromMountainFlood(string area, WarningLevel level, string text, string summary = "")
+    {
+        return new WarningItem
+        {
+            Id = "flood-" + area + "-" + level,
+            Category = "geohazard",
+            Kind = "山洪灾害气象",
+            Area = area,
+            Title = text,
+            Summary = summary,
+            Publisher = ParsePublisher(string.IsNullOrWhiteSpace(summary) ? text : summary),
+            Level = level
+        };
+    }
+
+    /// <summary>空气重污染预警（按 HJ 633 折算 AQI，对照上海预案黄/橙/红分级）。</summary>
+    public static WarningItem FromAirPollution(int aqi, WarningLevel level, string place, string note)
+    {
+        var levelText = level switch
+        {
+            WarningLevel.Red => "红色",
+            WarningLevel.Orange => "橙色",
+            WarningLevel.Yellow => "黄色",
+            _ => "蓝色"
+        };
+
+        return new WarningItem
+        {
+            Id = "air-" + place + "-" + DateTime.Now.ToString("yyyyMMdd"),
+            Category = "air",
+            Kind = "空气重污染" + levelText,
+            Title = $"AQI {aqi}",
+            Area = place,
+            Summary = note,
+            Level = level
+        };
+    }
+
+    /// <summary>突发公共卫生事件提示（中国疾控中心，公共卫生类，无官方预警 API 时作为替代信息）。</summary>
+    public static WarningItem FromCdc(string title, string url, string note)
+    {
+        // 原文标题形如「2026年12月健康风险提示」，只留月份，显示成「公共卫生事件 · 2026年12月」
+        var clean = Regex.Replace(title ?? "", @"\s*健康风险提示\s*", "").Trim();
+
+        return new WarningItem
+        {
+            Id = "cdc-" + title,
+            Category = "health",
+            Kind = "公共卫生事件",
+            Title = clean,
+            Area = "",
+            DetailUrl = url,
+            Summary = note,
+            Publisher = "中国疾病预防控制中心",
+            Level = WarningLevel.Blue
         };
     }
 
