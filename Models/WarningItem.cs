@@ -16,7 +16,13 @@ public enum WarningLevel
 /// <summary>一条预警（气象信号或地震）。</summary>
 public sealed class WarningItem
 {
-    public string Area { get; init; } = "";
+    public string Area
+    {
+        get => CleanArea(_area);
+        init => _area = value ?? "";
+    }
+
+    private readonly string _area = "";
     public string Title { get; init; } = "";
     public string DetailUrl { get; init; } = "";
     public string Id { get; init; } = "";
@@ -57,6 +63,38 @@ public sealed class WarningItem
         WarningLevel.Blue => "蓝色",
         _ => ""
     };
+
+    /// <summary>
+    /// 地区名清洗：应急广播原文里的地区是从发布机构名上截出来的，会带出
+    /// 「上海市浦东新区气象台2026年12月13日20时07分」这种尾巴。
+    /// 这里砍掉机构后缀和时间，只留「上海市浦东新区」，避免组件上出现两种地区写法。
+    /// </summary>
+    private static string CleanArea(string? area)
+    {
+        if (string.IsNullOrWhiteSpace(area))
+        {
+            return "";
+        }
+
+        var s = area.Trim();
+        try
+        {
+            var m = Regex.Match(s, @"^(?<area>.+?)(?:气象台|气象局|气象服务中心|预警信息发布中心|应急管理局|应急管理厅|海洋预报台|水文局|生态环境局|环境监测中心)");
+            if (m.Success && m.Groups["area"].Value.Trim().Length >= 2)
+            {
+                s = m.Groups["area"].Value.Trim();
+            }
+
+            s = PublisherNoise.Replace(s, "");
+            s = s.Trim('，', '。', '、', '：', ' ', '\u3000');
+        }
+        catch
+        {
+            // 清洗失败就用原值
+        }
+
+        return s.Length >= 2 ? s : area.Trim();
+    }
 
     /// <summary>例如「大风蓝色预警」「地震 M3.0」「台风 查帕卡（2632）」「空气 PM2.5 160」。</summary>
     public string ShortText => Category switch

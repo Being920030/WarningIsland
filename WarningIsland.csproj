@@ -7,7 +7,9 @@
         <LangVersion>latest</LangVersion>
         <AssemblyName>WarningIsland</AssemblyName>
         <RootNamespace>WarningIsland</RootNamespace>
-        <Version>1.0.0.6</Version>
+        <Version>1.0.0.6-1</Version>
+        <AssemblyVersion>1.0.0.6</AssemblyVersion>
+        <FileVersion>1.0.0.6</FileVersion>
         <EnableWindowsTargeting>true</EnableWindowsTargeting>
         <NoWarn>$(NoWarn);CS8618</NoWarn>
     </PropertyGroup>

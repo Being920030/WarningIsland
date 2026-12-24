@@ -127,6 +127,12 @@ public sealed class PluginSettings
     /// <summary>是否在预警文字后面带上发布地区。</summary>
     public bool ShowArea { get; set; } = true;
 
+    /// <summary>上课时只显示不弹提醒：组件照常显示预警，上课期间普通预警不弹原生提醒。</summary>
+    public bool OnlyShowInBreak { get; set; } = true;
+
+    /// <summary>紧急等级下限（Red / Orange / Yellow / Blue），这个等级及以上上课时也照常弹提醒。</summary>
+    public string UrgentLevel { get; set; } = "Red";
+
     /// <summary>接到新预警时额外弹一次 ClassIsland 原生提醒。</summary>
     public bool NativeNotify { get; set; } = true;
 

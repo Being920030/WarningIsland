@@ -142,6 +142,16 @@ public class WarningNotificationProvider : NotificationProviderBase
                 return;
             }
 
+            // 只在下课时提醒：上课期间普通预警不弹，紧急等级及以上的照常弹
+            if (_settings.OnlyShowInBreak &&
+                head.Level < UrgentLevelOf(_settings.UrgentLevel) &&
+                LessonStateService.Instance != null &&
+                !LessonStateService.Instance.IsBreaking)
+            {
+                PluginLog.Write($"上课中，{head.ShortText} 不到紧急等级，不弹提醒");
+                return;
+            }
+
             ShowFor(head);
         }
         catch (Exception ex)
@@ -149,6 +159,15 @@ public class WarningNotificationProvider : NotificationProviderBase
             PluginLog.Write("弹出预警提醒失败：" + ex.Message);
         }
     }
+
+    /// <summary>紧急等级下限：这个等级及以上的预警上课时也提醒。</summary>
+    private static WarningLevel UrgentLevelOf(string? mode) => (mode ?? "Red") switch
+    {
+        "Orange" => WarningLevel.Orange,
+        "Yellow" => WarningLevel.Yellow,
+        "Blue" => WarningLevel.Blue,
+        _ => WarningLevel.Red
+    };
 
     /// <summary>按发布方原文弹一次原生提醒；设置页的「发送测试」也走这里。</summary>
     public void ShowFor(WarningItem head)
@@ -194,6 +213,10 @@ public class WarningNotificationProvider : NotificationProviderBase
                 var name = !string.IsNullOrWhiteSpace(head.PublishName)
                     ? head.PublishName + head.LevelText + "预警"
                     : head.ShortText;
+
+                // 原文里预警名常被引号包住（发布“大雾黄色预警信号”），拼标题时去掉
+                name = name.Trim().Trim('“', '”', '「', '」', '"', '\'', ' ', '\u3000');
+
                 var publisher = head.Publisher?.Trim() ?? "";
 
                 title = publisher.Length > 0

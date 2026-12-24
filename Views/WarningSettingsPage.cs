@@ -267,6 +267,34 @@ public class WarningSettingsPage : SettingsPageBase
         root.Children.Add(Row("显示发布地区", "在预警后面带上「· 上海市浦东新区」这样的地区名。",
             Toggle(settings.ShowArea, v => { settings.ShowArea = v; settings.Save(); })));
 
+        root.Children.Add(Row("上课时不弹预警提醒",
+            "预警照常显示在组件上，只是上课期间不弹原生提醒；紧急等级及以上的照旧弹。默认开。",
+            Toggle(settings.OnlyShowInBreak, v => { settings.OnlyShowInBreak = v; settings.Save(); })));
+
+        var urgentNames = new[] { "红色", "橙色", "黄色", "蓝色" };
+        var urgentKeys = new[] { "Red", "Orange", "Yellow", "Blue" };
+        var urgentBox = new ComboBox
+        {
+            ItemsSource = urgentNames,
+            Width = 120,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var urgentIndex = Array.IndexOf(urgentKeys, settings.UrgentLevel);
+        urgentBox.SelectedIndex = urgentIndex >= 0 ? urgentIndex : 0;
+        urgentBox.SelectionChanged += (_, _) =>
+        {
+            if (_loading)
+            {
+                return;
+            }
+
+            var picked = Math.Clamp(urgentBox.SelectedIndex, 0, urgentKeys.Length - 1);
+            settings.UrgentLevel = urgentKeys[picked];
+            settings.Save();
+        };
+        root.Children.Add(Row("紧急预警等级",
+            "这个等级及以上的预警上课时也照常弹提醒，默认红色。", urgentBox));
+
         root.Children.Add(Row("无预警时隐藏组件", "关闭时没有预警会显示一行灰色「无预警」；打开则整段不显示。",
             Toggle(settings.HideWhenNone, v => { settings.HideWhenNone = v; settings.Save(); })));
 

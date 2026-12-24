@@ -4,7 +4,7 @@ name: 国家预警
 description: 从国家应急广播与中国天气网拉取本地气象预警，并叠加中央气象台全量预警（山洪、地质灾害、台风）、地震、空气重污染与影响范围较大的公共卫生事件，在 ClassIsland 主界面按等级配色显示。
 entranceAssembly: "WarningIsland.dll"
 url: https://github.com/Being920030/WarningIsland
-version: 1.0.0.6
+version: 1.0.0.6-1
 apiVersion: 2.0.0.0
 author: Being
 
