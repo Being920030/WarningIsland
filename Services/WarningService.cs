@@ -60,6 +60,9 @@ public sealed class WarningService
     private readonly Timer _quakeTimer;
     private int _busy;
     private HashSet<string> _seenIds = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>本轮刷新里官方已发「解除」的地区 + 类型，对应的生效条目要一起撤下。</summary>
+    private readonly HashSet<string> _lifted = new(StringComparer.OrdinalIgnoreCase);
     private string _lastQuakeKey = "";
 
     public WarningService(PluginSettings settings)
@@ -194,6 +197,7 @@ public sealed class WarningService
 
         try
         {
+            _lifted.Clear();
             var source = (_settings.Source ?? SourceAuto).Trim().ToLowerInvariant();
             var weather = new List<WarningItem>();
             var sourceName = "自动";
@@ -447,6 +451,21 @@ public sealed class WarningService
             // 应急广播、天气网、中央气象台三路会有同一条预警，按显示文本去重
             ordered = Dedup(ordered);
 
+            // 官方发了「解除」的同区同类预警，生效的那条也一起撤下
+            if (_lifted.Count > 0)
+            {
+                ordered = RemoveLifted(ordered);
+            }
+
+            // 同一地区同一类型的多条（比如低温蓝色之后又发了低温黄色）只留最新那条
+            ordered = CollapseSameKind(ordered);
+
+            // 再按发布时间算时效：默认关闭，只按官方发布 / 解除来增减
+            if (_settings.UseWeatherMaxAge)
+            {
+                ordered = DropExpired(ordered);
+            }
+
             var fresh = new List<WarningItem>();
             if (_seenIds.Count > 0)
             {
@@ -576,8 +595,21 @@ public sealed class WarningService
             {
                 count++;
                 var title = GetString(row, "doctitle");
-                if (title.Length == 0 || title.Contains("解除", StringComparison.Ordinal))
+                if (title.Length == 0)
                 {
+                    continue;
+                }
+
+                // 「××解除××预警」本身不是预警，但要把同区同类的生效条目一起撤下来
+                if (title.Contains("解除", StringComparison.Ordinal))
+                {
+                    var liftKey = LiftKeyOf(title);
+                    if (liftKey.Length > 0)
+                    {
+                        _lifted.Add(liftKey);
+                        PluginLog.Write($"官方已解除：{title}");
+                    }
+
                     continue;
                 }
 
@@ -1583,6 +1615,154 @@ public sealed class WarningService
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
         return items.Where(w => seen.Add(w.ShortText + "|" + w.Area)).ToList();
+    }
+
+    /// <summary>「上海市浦东新区解除低温黄色预警」→「低温|上海市浦东新区」，用来撤掉同区同类的生效条目。</summary>
+    private static readonly Regex LiftPattern = new(
+        @"^(?<area>.{2,30}?)(?:已?解除)(?<kind>[^\s解除]{0,12}?)(?:红色|橙色|黄色|蓝色)预警",
+        RegexOptions.Compiled);
+
+    private static string LiftKeyOf(string title)
+    {
+        try
+        {
+            var m = LiftPattern.Match(title.Trim());
+            if (!m.Success)
+            {
+                return "";
+            }
+
+            var area = WarningItem.NormalizeArea(m.Groups["area"].Value);
+            var kind = NormalizeKind(m.Groups["kind"].Value);
+            if (area.Length < 2 || kind.Length == 0)
+            {
+                return "";
+            }
+
+            return kind + "|" + area;
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
+    private List<WarningItem> RemoveLifted(List<WarningItem> items)
+    {
+        var kept = new List<WarningItem>();
+        foreach (var w in items)
+        {
+            if (w.IsQuake || w.Category is "typhoon" or "geohazard" or "health" or "air")
+            {
+                kept.Add(w);
+                continue;
+            }
+
+            var key = NormalizeKind(w.Kind) + "|" + (w.Area ?? "").Trim();
+            if (_lifted.Contains(key))
+            {
+                PluginLog.Write($"{w.ShortText} · {w.Area} 已被官方解除，撤下");
+                continue;
+            }
+
+            kept.Add(w);
+        }
+
+        return kept;
+    }
+
+    /// <summary>
+    /// 同一地区、同一类型只留一条：气象台升级发布（低温蓝色 → 低温黄色）后，旧那条就作废了。
+    /// 有发布时间的按时间取最新，都没有时间就取等级最高的。
+    /// </summary>
+    private static List<WarningItem> CollapseSameKind(List<WarningItem> items)
+    {
+        var result = new List<WarningItem>();
+        var index = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var w in items)
+        {
+            // 地震、台风、地质灾害、公共卫生各自独立，不参与合并
+            if (w.IsQuake || w.Category is "typhoon" or "geohazard" or "health" or "air")
+            {
+                result.Add(w);
+                continue;
+            }
+
+            var key = NormalizeKind(w.Kind) + "|" + (w.Area ?? "").Trim();
+            if (key.Length <= 1 || !index.TryGetValue(key, out var at))
+            {
+                index[key] = result.Count;
+                result.Add(w);
+                continue;
+            }
+
+            var old = result[at];
+            if (IsNewer(w, old))
+            {
+                PluginLog.Write($"同区同类取最新：{old.ShortText} · {old.Area} 被更新的 {w.ShortText} 取代");
+                result[at] = w;
+            }
+            else
+            {
+                PluginLog.Write($"同区同类取最新：{w.ShortText} · {w.Area} 已有更新的 {old.ShortText}，丢弃");
+            }
+        }
+
+        return result;
+    }
+
+    private static bool IsNewer(WarningItem a, WarningItem b)
+    {        if (a.PublishedAt.HasValue && b.PublishedAt.HasValue)
+        {
+            if (a.PublishedAt.Value != b.PublishedAt.Value)
+            {
+                return a.PublishedAt.Value > b.PublishedAt.Value;
+            }
+
+            return a.Level > b.Level;
+        }
+
+        // 一个有发布时间、一个没有：以有时间的为准（天气网那路不带时间，不能拿它顶掉刚发的）
+        if (a.PublishedAt.HasValue != b.PublishedAt.HasValue)
+        {
+            return a.PublishedAt.HasValue;
+        }
+
+        return a.Level > b.Level;
+    }
+
+    /// <summary>
+    /// 气象预警按发布时间算时效：超过设置的小时数（默认 24）就当作已过期，不再显示也不再提醒。
+    /// 台风、地质灾害、山洪、公共卫生有自己的有效期字段，不走这条。
+    /// </summary>
+    private List<WarningItem> DropExpired(List<WarningItem> items)
+    {
+        var hours = Math.Clamp(_settings.WeatherMaxAgeHours, 1, 240);
+        var limit = TimeSpan.FromHours(hours);
+        var now = DateTime.Now;
+        var kept = new List<WarningItem>();
+
+        foreach (var w in items)
+        {
+            if (w.IsQuake || w.Category is "typhoon" or "geohazard" or "health" or "air" || !w.PublishedAt.HasValue)
+            {
+                kept.Add(w);
+                continue;
+            }
+
+            var age = now - w.PublishedAt.Value;
+            if (age > limit)
+            {
+                PluginLog.Write($"{w.ShortText} · {w.Area} 发布于 {w.PublishedAt.Value:MM-dd HH:mm}，" +
+                                $"已超过 {hours} 小时，按过期不再显示");
+                continue;
+            }
+
+            kept.Add(w);
+        }
+
+        return kept;
     }
 
     private List<WarningItem> Filter(List<WarningItem> items, bool strictDistrict)

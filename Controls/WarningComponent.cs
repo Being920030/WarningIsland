@@ -165,9 +165,18 @@ public class WarningComponent : ComponentBase<WarningSettings>
         _text.FontSize = fontSize;
         _text.FontWeight = FontWeight.SemiBold;
         _text.Foreground = brush;
-        _text.Text = s.ShowArea && !string.IsNullOrWhiteSpace(item.Area)
-            ? $"{item.ShortText} · {item.Area}"
-            : item.ShortText;
+        _text.Text = s.CompactMode
+            ? CompactLine(item)
+            : s.ShowArea && !string.IsNullOrWhiteSpace(item.Area)
+                ? $"{item.ShortText} · {item.Area}"
+                : item.ShortText;
+    }
+
+    /// <summary>精简界面：只要类型 + 等级 + 区县，例如「低温黄色 · 浦东新区」。</summary>
+    private static string CompactLine(WarningItem item)
+    {
+        var area = WarningItem.ShortAreaOf(item.Area);
+        return area.Length > 0 ? $"{item.CompactText} · {area}" : item.CompactText;
     }
 
     private static IBrush BrushFor(WarningLevel level, string? mode)

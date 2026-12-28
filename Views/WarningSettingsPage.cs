@@ -264,8 +264,26 @@ public class WarningSettingsPage : SettingsPageBase
         });
         root.Children.Add(Row("同时轮播几条", "命中的预警按等级排序后轮播显示，默认 3 条。", maxItems));
 
+        var maxAge = Num(settings.WeatherMaxAgeHours, 1, 240, 1, "0", 120, v =>
+        {
+            settings.WeatherMaxAgeHours = (int)v;
+            settings.Save();
+        });
+        root.Children.Add(Row("预警时效",
+            "默认关闭：预警只在官方发布解除（或已从官方列表撤下）时消失。" +
+            "打开后，气象预警按发布时间算，超过下面小时数就当已过期，不再显示和提醒。",
+            Toggle(settings.UseWeatherMaxAge, v => { settings.UseWeatherMaxAge = v; settings.Save(); })));
+
+        root.Children.Add(Row("时效小时数",
+            "只有打开「预警时效」才生效，默认 24 小时。台风、地质灾害、山洪、公共卫生走各自的时效。",
+            maxAge));
+
         root.Children.Add(Row("显示发布地区", "在预警后面带上「· 上海市浦东新区」这样的地区名。",
             Toggle(settings.ShowArea, v => { settings.ShowArea = v; settings.Save(); })));
+
+        root.Children.Add(Row("精简界面模式",
+            "只显示「预警类型 + 等级 · 区县」，例如「低温黄色 · 浦东新区」，不带「上海市」这类前缀。默认开。",
+            Toggle(settings.CompactMode, v => { settings.CompactMode = v; settings.Save(); })));
 
         root.Children.Add(Row("上课时不弹预警提醒",
             "预警照常显示在组件上，只是上课期间不弹原生提醒；紧急等级及以上的照旧弹。默认开。",

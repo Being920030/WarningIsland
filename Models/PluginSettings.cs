@@ -133,6 +133,15 @@ public sealed class PluginSettings
     /// <summary>紧急等级下限（Red / Orange / Yellow / Blue），这个等级及以上上课时也照常弹提醒。</summary>
     public string UrgentLevel { get; set; } = "Red";
 
+    /// <summary>是否按发布时间算时效（默认关：只按官方发布 / 解除来增减预警）。</summary>
+    public bool UseWeatherMaxAge { get; set; }
+
+    /// <summary>精简界面：组件只显示「预警类型 + 等级 · 区县」，不带省市区前缀。默认开。</summary>
+    public bool CompactMode { get; set; } = true;
+
+    /// <summary>气象预警按发布时间算的时效（小时）：超过就当作已过期。默认 24。</summary>
+    public int WeatherMaxAgeHours { get; set; } = 24;
+
     /// <summary>接到新预警时额外弹一次 ClassIsland 原生提醒。</summary>
     public bool NativeNotify { get; set; } = true;
 

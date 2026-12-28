@@ -55,6 +55,9 @@ public sealed class WarningItem
     /// <summary>发布机构（如「浦东新区气象台」「上海市气象台」「茂名市气象台」），从原文里取。</summary>
     public string Publisher { get; init; } = "";
 
+    /// <summary>发布时间，从发布原文里的「2026年12月28日05时45分」解析；取不到为 null。</summary>
+    public DateTime? PublishedAt { get; init; }
+
     public string LevelText => Level switch
     {
         WarningLevel.Red => "红色",
@@ -64,8 +67,116 @@ public sealed class WarningItem
         _ => ""
     };
 
+    /// <summary>外部清洗地区名用（和组件显示同一套规则）。</summary>
+    public static string NormalizeArea(string? area) => CleanArea(area);
+
     /// <summary>
-    /// 地区名清洗：应急广播原文里的地区是从发布机构名上截出来的，会带出
+    /// 精简界面的短地区：去掉省级前缀和「市」，只留区县一级。
+    /// 「上海市浦东新区」→「浦东新区」，「江苏省南京市玄武区」→「玄武区」，「上海市」→「上海」。
+    /// </summary>
+    public static string ShortAreaOf(string? area)
+    {
+        var s = CleanArea(area);
+        if (s.Length == 0)
+        {
+            return "";
+        }
+
+        try
+        {
+            var original = s;
+            s = Regex.Replace(s, @"^(?:北京市|天津市|上海市|重庆市|[\u4e00-\u9fa5]{2,8}?省|[\u4e00-\u9fa5]{2,10}?自治区)", "").Trim();
+            if (s.Length == 0)
+            {
+                // 本来就只有市名（「上海市」）就去掉「市」
+                s = original.EndsWith("市", StringComparison.Ordinal)
+                    ? original.Substring(0, original.Length - 1)
+                    : original;
+                return s.Length >= 2 ? s : original;
+            }
+
+            var at = s.IndexOf('市');
+            if (at >= 0)
+            {
+                var tail = s.Substring(at + 1).Trim();
+                s = tail.Length > 0 ? tail : s.Substring(0, at);
+            }
+
+            // 中心城区统一叫「市中心」
+            if (s is "中心城区" or "市区" or "城区")
+            {
+                return "市中心";
+            }
+
+            // 「区」也去掉：浦东新区 → 浦东新，奉贤区 → 奉贤
+            if (s.Length > 2 && s.EndsWith("区", StringComparison.Ordinal))
+            {
+                s = s.Substring(0, s.Length - 1);
+            }
+        }
+        catch
+        {
+            // 出问题就用原值
+        }
+
+        return s.Length >= 2 ? s : CleanArea(area);
+    }
+
+    /// <summary>精简界面用的文本：只要类型，例如「大风」「低温」；等级交给字体颜色表达。</summary>
+    public string CompactText => Category switch
+    {
+        "quake" or "typhoon" or "air" or "health" => ShortText,
+        _ => string.IsNullOrEmpty(Kind) ? ShortText : Kind
+    };
+
+    /// <summary>从发布原文里取发布时间：「浦东新区气象台2026年12月28日05时45分发布……」。</summary>
+    private static readonly Regex PublishTimePattern = new(
+        @"(?:(\d{4})年)?(\d{1,2})月(\d{1,2})日(\d{1,2})时(?:(\d{1,2})分)?",
+        RegexOptions.Compiled);
+
+    private static DateTime? ParsePublishedAt(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        try
+        {
+            var m = PublishTimePattern.Match(text);
+            if (!m.Success)
+            {
+                return null;
+            }
+
+            var now = DateTime.Now;
+            var year = m.Groups[1].Success ? int.Parse(m.Groups[1].Value) : now.Year;
+            var month = int.Parse(m.Groups[2].Value);
+            var day = int.Parse(m.Groups[3].Value);
+            var hour = int.Parse(m.Groups[4].Value);
+            var minute = m.Groups[5].Success ? int.Parse(m.Groups[5].Value) : 0;
+
+            if (year < 2000 || month is < 1 or > 12 || day is < 1 or > 31 || hour > 23 || minute > 59)
+            {
+                return null;
+            }
+
+            var at = new DateTime(year, month, day, hour, minute, 0);
+            // 原文没写年份时按月日算：算出来比现在晚太多就是上一年的
+            if (!m.Groups[1].Success && (at - now).TotalDays > 30)
+            {
+                at = at.AddYears(-1);
+            }
+
+            return at;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>地区名清洗：应急广播原文里的地区是从发布机构名上截出来的，会带出
     /// 「上海市浦东新区气象台2026年12月13日20时07分」这种尾巴。
     /// 这里砍掉机构后缀和时间，只留「上海市浦东新区」，避免组件上出现两种地区写法。
     /// </summary>
@@ -261,6 +372,7 @@ public sealed class WarningItem
             Kind = kind,
             PublishName = publishName,
             Publisher = publisher,
+            PublishedAt = ParsePublishedAt(summary) ?? ParsePublishedAt(title),
             Longitude = x,
             Latitude = y
         };
