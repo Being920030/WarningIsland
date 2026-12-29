@@ -69,7 +69,7 @@ public class UsbReminderComponent : ComponentBase<UsbReminderSettings>
             Child = panel
         };
 
-        _tick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        _tick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _tick.Tick += (_, _) => Apply();
 
         Apply();
@@ -135,6 +135,9 @@ public class UsbReminderComponent : ComponentBase<UsbReminderSettings>
         {
             IsVisible = show;
         }
+
+        // 没有提示时连占位一起收起来；这一行没别的可见组件时，ClassIsland 会把整行收掉。
+        PresenterAutoHide.SetHidden(this, !show);
     }
 
     private static double CurrentFontSize()

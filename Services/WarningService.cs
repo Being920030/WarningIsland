@@ -233,12 +233,13 @@ public sealed class WarningService
 
                 var cmgAll = cmgTask.Result.Items;
                 var wxAll = wxTask.Result.Items;
-                var wxOk = wxTask.Result.Ok;
                 weather = cmgAll.Concat(wxAll).ToList();
 
                 var cmgMatched = Filter(cmgAll, true);
-                if (_settings.VerifyWithWeather && wxOk)
+                if (_settings.VerifyWithWeather)
                 {
+                    // 天气网这次没拉到（超时 / 0 条）也要核一次，交给里面按「新发布」兜底，
+                    // 不能让应急广播里的旧新闻条目当成有效预警一直显示。
                     cmgMatched = VerifyAgainstWeather(cmgMatched, wxAll, nmcTask.Result.Items);
                 }
 
@@ -310,7 +311,8 @@ public sealed class WarningService
                     }
                     catch (Exception ex)
                     {
-                        PluginLog.Write("天气网核对失败，本次按应急广播原样显示：" + ex.Message);
+                        PluginLog.Write("天气网核对失败：" + ex.Message);
+                        matched = VerifyAgainstWeather(matched, new List<WarningItem>(), null);
                     }
                 }
             }
@@ -1464,10 +1466,14 @@ public sealed class WarningService
         };
     }
 
+    // 天气网、中央气象台都核对不了时，应急广播条目只认这个时长内发布的：
+    // 应急广播是「发布」新闻流，已解除的预警仍挂在列表里，不能按原样放行。
+    private static readonly TimeSpan FreshWindow = TimeSpan.FromHours(2);
+
     /// <summary>
     /// 用中国天气网核对应急广播的条目：同地区、同预警类型在天气网已经找不到，说明这条预警已解除 / 过期，
     /// 只是应急广播那边作为「发布」新闻一直挂着，这里把它丢掉。
-    /// 天气网一条都没有（接口故障或全国无预警）时跳过核对，避免把全部条目误判成失效。
+    /// 天气网这次没数据时，先改用中央气象台核对；两个源都核不了，只保留刚发布的，避免旧条目误显示。
     /// </summary>
     private static List<WarningItem> VerifyAgainstWeather(List<WarningItem> cmgItems,
         List<WarningItem> weatherItems, List<WarningItem>? nmcItems = null)
@@ -1477,13 +1483,48 @@ public sealed class WarningService
             return cmgItems;
         }
 
+        var nmc = nmcItems ?? new List<WarningItem>();
+
         if (weatherItems == null || weatherItems.Count == 0)
         {
-            PluginLog.Write($"天气网核对：天气网当前 0 条预警，跳过核对，应急广播 {cmgItems.Count} 条原样显示");
-            return cmgItems;
+            // 天气网这次没有数据（超时 / 全国 0 条）：不能整批放行，否则应急广播里
+            // 已经解除的旧新闻条目会一直被当成有效预警显示。
+            // 先用中央气象台单独核对；两个源都核不了，就只认刚发布的。
+            if (nmc.Count > 0)
+            {
+                var aliveByNmcList = cmgItems.Where(item =>
+                {
+                    var kind = NormalizeKind(item.Kind);
+                    return nmc.Any(w => SameKind(kind, NormalizeKind(w.Kind)) && SameArea(item.Area, w.Area));
+                }).ToList();
+
+                PluginLog.Write(
+                    $"天气网核对：天气网 0 条，改用中央气象台核对，应急广播 {cmgItems.Count} 条里 " +
+                    $"{aliveByNmcList.Count} 条仍有对应预警，其余按已解除丢弃");
+                return aliveByNmcList;
+            }
+
+            var fresh = new List<WarningItem>();
+            var stale = new List<string>();
+            foreach (var item in cmgItems)
+            {
+                if (item.PublishedAt is DateTime t && DateTime.Now - t > FreshWindow)
+                {
+                    stale.Add($"{item.Area}{item.Kind}{item.LevelText}预警（{t:MM-dd HH:mm}）");
+                    continue;
+                }
+
+                fresh.Add(item);
+            }
+
+            PluginLog.Write(stale.Count > 0
+                ? $"天气网核对：核对源都不可用，只保留 {FreshWindow.TotalHours:0} 小时内发布的，" +
+                  $"丢弃 {stale.Count} 条旧预警：" + string.Join("、", stale.Take(6)) + (stale.Count > 6 ? " 等" : "")
+                : $"天气网核对：核对源都不可用，应急广播 {cmgItems.Count} 条都是新发布的，原样保留");
+
+            return fresh;
         }
 
-        var nmc = nmcItems ?? new List<WarningItem>();
         var kept = new List<WarningItem>();
         var dropped = new List<string>();
         var keptByNmc = 0;

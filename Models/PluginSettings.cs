@@ -121,8 +121,8 @@ public sealed class PluginSettings
     /// <summary>正文字号，默认和其他主界面组件一致。</summary>
     public double FontSize { get; set; } = 16;
 
-    /// <summary>没有预警时隐藏组件；关着则显示灰色「无预警」。</summary>
-    public bool HideWhenNone { get; set; }
+    /// <summary>没有预警时把组件连占位一起收起来（整行没别的组件时这行也会消失）；关着则显示灰色「无预警」。默认开。</summary>
+    public bool HideWhenNone { get; set; } = true;
 
     /// <summary>是否在预警文字后面带上发布地区。</summary>
     public bool ShowArea { get; set; } = true;

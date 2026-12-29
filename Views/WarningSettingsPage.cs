@@ -145,9 +145,10 @@ public class WarningSettingsPage : SettingsPageBase
         root.Children.Add(Row("地区", "先选城市再选区；区选「全市」就是整个城市。选「不限地区」显示全国。",
             regionRow));
 
+        var geoFilterToggle = Toggle(settings.UseGeoFilter, v => { settings.UseGeoFilter = v; settings.Save(); });
         root.Children.Add(Row("再按经纬度距离过滤",
             "开启后只保留你所在位置附近若干公里内发布的预警，适合关键字命中太宽的情况。",
-            Toggle(settings.UseGeoFilter, v => { settings.UseGeoFilter = v; settings.Save(); })));
+            geoFilterToggle));
 
         var lat = Num((decimal)settings.Latitude, -90, 90, 0.0001m, "0.####", 120, v =>
         {
@@ -216,7 +217,8 @@ public class WarningSettingsPage : SettingsPageBase
             settings.RadiusKm = (int)v;
             settings.Save();
         });
-        root.Children.Add(Row("半径（公里）", "距离过滤的范围，默认 40 公里。", radius));
+        var radiusRow = Row("半径（公里）", "距离过滤的范围，默认 40 公里。", radius);
+        root.Children.Add(radiusRow);
 
         root.Children.Add(SectionTitle("显示"));
 
@@ -269,14 +271,16 @@ public class WarningSettingsPage : SettingsPageBase
             settings.WeatherMaxAgeHours = (int)v;
             settings.Save();
         });
+        var useMaxAgeToggle = Toggle(settings.UseWeatherMaxAge, v => { settings.UseWeatherMaxAge = v; settings.Save(); });
         root.Children.Add(Row("预警时效",
             "默认关闭：预警只在官方发布解除（或已从官方列表撤下）时消失。" +
             "打开后，气象预警按发布时间算，超过下面小时数就当已过期，不再显示和提醒。",
-            Toggle(settings.UseWeatherMaxAge, v => { settings.UseWeatherMaxAge = v; settings.Save(); })));
+            useMaxAgeToggle));
 
-        root.Children.Add(Row("时效小时数",
+        var maxAgeRow = Row("时效小时数",
             "只有打开「预警时效」才生效，默认 24 小时。台风、地质灾害、山洪、公共卫生走各自的时效。",
-            maxAge));
+            maxAge);
+        root.Children.Add(maxAgeRow);
 
         root.Children.Add(Row("显示发布地区", "在预警后面带上「· 上海市浦东新区」这样的地区名。",
             Toggle(settings.ShowArea, v => { settings.ShowArea = v; settings.Save(); })));
@@ -285,9 +289,10 @@ public class WarningSettingsPage : SettingsPageBase
             "只显示「预警类型 + 等级 · 区县」，例如「低温黄色 · 浦东新区」，不带「上海市」这类前缀。默认开。",
             Toggle(settings.CompactMode, v => { settings.CompactMode = v; settings.Save(); })));
 
+        var onlyBreakToggle = Toggle(settings.OnlyShowInBreak, v => { settings.OnlyShowInBreak = v; settings.Save(); });
         root.Children.Add(Row("上课时不弹预警提醒",
             "预警照常显示在组件上，只是上课期间不弹原生提醒；紧急等级及以上的照旧弹。默认开。",
-            Toggle(settings.OnlyShowInBreak, v => { settings.OnlyShowInBreak = v; settings.Save(); })));
+            onlyBreakToggle));
 
         var urgentNames = new[] { "红色", "橙色", "黄色", "蓝色" };
         var urgentKeys = new[] { "Red", "Orange", "Yellow", "Blue" };
@@ -310,8 +315,10 @@ public class WarningSettingsPage : SettingsPageBase
             settings.UrgentLevel = urgentKeys[picked];
             settings.Save();
         };
-        root.Children.Add(Row("紧急预警等级",
-            "这个等级及以上的预警上课时也照常弹提醒，默认红色。", urgentBox));
+        var urgentRow = Row("紧急预警等级",
+            "这个等级及以上的预警上课时也照常弹提醒，默认红色。只有打开上面的「上课时不弹预警提醒」才有意义。",
+            urgentBox);
+        root.Children.Add(urgentRow);
 
         root.Children.Add(Row("无预警时隐藏组件", "关闭时没有预警会显示一行灰色「无预警」；打开则整段不显示。",
             Toggle(settings.HideWhenNone, v => { settings.HideWhenNone = v; settings.Save(); })));
@@ -329,38 +336,42 @@ public class WarningSettingsPage : SettingsPageBase
 
         root.Children.Add(SectionTitle("地震"));
 
-        root.Children.Add(Row("显示地震信息",
-            "从中国地震台网的公开目录读取，按时间窗、震级、距离三个条件筛；颜色按震级：≥6 红、≥5 橙、≥4 黄、其余蓝。",
-            Toggle(settings.UseQuake, v =>
+        var useQuakeToggle = Toggle(settings.UseQuake, v =>
             {
                 settings.UseQuake = v;
                 settings.Save();
                 _ = WarningService.Instance?.RefreshAsync(false);
-            })));
+            });
+        root.Children.Add(Row("显示地震信息",
+            "从中国地震台网的公开目录读取，按时间窗、震级、距离三个条件筛；颜色按震级：≥6 红、≥5 橙、≥4 黄、其余蓝。",
+            useQuakeToggle));
 
         var quakeMagnitude = Num((decimal)settings.QuakeMinMagnitude, 1, 9, 0.1m, "0.0", 120, v =>
         {
             settings.QuakeMinMagnitude = (double)v;
             settings.Save();
         });
-        root.Children.Add(Row("最低震级", "默认 3.0，低于这个震级不显示。", quakeMagnitude));
+        var quakeMagnitudeRow = Row("最低震级", "默认 3.0，低于这个震级不显示。", quakeMagnitude);
+        root.Children.Add(quakeMagnitudeRow);
 
         var quakeWindow = Num(settings.QuakeWindowMinutes, 5, 720, 5, "0", 120, v =>
         {
             settings.QuakeWindowMinutes = (int)v;
             settings.Save();
         });
-        root.Children.Add(Row("时间窗（分钟）", "只显示最近这么多分钟内发生的地震，默认 30。", quakeWindow));
+        var quakeWindowRow = Row("时间窗（分钟）", "只显示最近这么多分钟内发生的地震，默认 30。", quakeWindow);
+        root.Children.Add(quakeWindowRow);
 
         var quakeRadius = Num(settings.QuakeRadiusKm, 50, 3000, 50, "0", 120, v =>
         {
             settings.QuakeRadiusKm = (int)v;
             settings.Save();
         });
-        root.Children.Add(Row("距离半径（公里）",
-            "以上面的经纬度为准，默认 500 公里内；想看全国就调大。", quakeRadius));
+        var quakeRadiusRow = Row("距离半径（公里）",
+            "以上面的经纬度为准，默认 500 公里内；想看全国就调大。", quakeRadius);
+        root.Children.Add(quakeRadiusRow);
 
-        root.Children.Add(Row("地震波到达倒计时",
+        var eewRow = Row("地震波到达倒计时",
             "用中国地震预警网（手机厂商系统级地震预警的同一数据源）算出「预计 N 秒后到达」，没有预警序列时自动退回中国地震台网目录。",
             Toggle(settings.UseEew, v =>
             {
@@ -368,7 +379,8 @@ public class WarningSettingsPage : SettingsPageBase
                 settings.Save();
                 WarningService.Instance?.Restart();
                 _ = WarningService.Instance?.RefreshAsync(false);
-            })));
+            }));
+        root.Children.Add(eewRow);
 
         var quakePoll = Num(settings.QuakePollSeconds, 5, 300, 5, "0", 120, v =>
         {
@@ -376,66 +388,75 @@ public class WarningSettingsPage : SettingsPageBase
             settings.Save();
             WarningService.Instance?.Restart();
         });
-        root.Children.Add(Row("地震轮询间隔（秒）",
-            "只影响地震，默认 5 秒；倒计时只在震后几十秒内有效，慢一点会错过。气象等其他预警仍按下面的刷新间隔。", quakePoll));
+        var quakePollRow = Row("地震轮询间隔（秒）",
+            "只影响地震，默认 5 秒；倒计时只在震后几十秒内有效，慢一点会错过。气象等其他预警仍按下面的刷新间隔。", quakePoll);
+        root.Children.Add(quakePollRow);
 
         root.Children.Add(SectionTitle("更多类型"));
 
+        var typhoonToggle = Toggle(settings.UseTyphoon, v => { settings.UseTyphoon = v; settings.Save(); });
         root.Children.Add(Row("台风",
             "只显示中央气象台预报路径经过本区域的台风，形如「台风 查帕卡（2632）」；不经过就不显示。",
-            Toggle(settings.UseTyphoon, v => { settings.UseTyphoon = v; settings.Save(); })));
+            typhoonToggle));
 
         var typhoonRadius = Num(settings.TyphoonRadiusKm, 50, 3000, 50, "0", 120, v =>
         {
             settings.TyphoonRadiusKm = (int)v;
             settings.Save();
         });
-        root.Children.Add(Row("台风路径半径（公里）",
-            "预报点离本地最近距离在半径内才显示，默认 500 公里。", typhoonRadius));
+        var typhoonRadiusRow = Row("台风路径半径（公里）",
+            "预报点离本地最近距离在半径内才显示，默认 500 公里。", typhoonRadius);
+        root.Children.Add(typhoonRadiusRow);
 
+        var geohazardToggle = Toggle(settings.UseGeohazard, v => { settings.UseGeohazard = v; settings.Save(); });
         root.Children.Add(Row("地质灾害气象风险预警",
             "中央气象台每日发布的图文预警，按预警色显示；只保留和所选城市相关的，没有就不显示。",
-            Toggle(settings.UseGeohazard, v => { settings.UseGeohazard = v; settings.Save(); })));
+            geohazardToggle));
 
         var geohazardAge = Num(settings.GeohazardMaxAgeDays, 1, 30, 1, "0", 120, v =>
         {
             settings.GeohazardMaxAgeDays = (int)v;
             settings.Save();
         });
-        root.Children.Add(Row("地质灾害有效期（天）",
-            "预警稿发布超过这么多天就当过期不显示，默认 7 天。", geohazardAge));
+        var geohazardAgeRow = Row("地质灾害有效期（天）",
+            "预警稿发布超过这么多天就当过期不显示，默认 7 天。", geohazardAge);
+        root.Children.Add(geohazardAgeRow);
 
         root.Children.Add(Row("空气重污染预警",
             "按上面的经纬度取未来 24~48 小时 PM2.5 折算 AQI，按上海预案分级（黄/橙/红），没到条件不显示。",
             Toggle(settings.UseAirQuality, v => { settings.UseAirQuality = v; settings.Save(); })));
 
+        var floodToggle = Toggle(settings.UseMountainFlood, v => { settings.UseMountainFlood = v; settings.Save(); });
         root.Children.Add(Row("山洪灾害气象预警",
             "水利部 + 中国气象局联合发布，取中央气象台山洪页面；页面长期保留旧稿，超过有效期不显示。",
-            Toggle(settings.UseMountainFlood, v => { settings.UseMountainFlood = v; settings.Save(); })));
+            floodToggle));
 
         var floodAge = Num(settings.MountainFloodMaxAgeDays, 1, 30, 1, "0", 120, v =>
         {
             settings.MountainFloodMaxAgeDays = (int)v;
             settings.Save();
         });
-        root.Children.Add(Row("山洪预警有效期（天）",
-            "预警稿发布超过这么多天就当过期不显示，默认 3 天。", floodAge));
+        var floodAgeRow = Row("山洪预警有效期（天）",
+            "预警稿发布超过这么多天就当过期不显示，默认 3 天。", floodAge);
+        root.Children.Add(floodAgeRow);
 
         root.Children.Add(Row("中央气象台全国预警",
             "补充源：把中央气象台预警列表里和本地相关的都收进来；和应急广播重复的自动合并。",
             Toggle(settings.UseNmccAll, v => { settings.UseNmccAll = v; settings.Save(); })));
 
+        var cdcToggle = Toggle(settings.UseCdcTip, v => { settings.UseCdcTip = v; settings.Save(); });
         root.Children.Add(Row("公共卫生事件",
             "突发公共卫生事件预警走国突系统，个人拿不到接口；这里改用中国疾控中心最新一条提示来替代。",
-            Toggle(settings.UseCdcTip, v => { settings.UseCdcTip = v; settings.Save(); })));
+            cdcToggle));
 
         var cdcAge = Num(settings.CdcTipMaxAgeDays, 1, 365, 5, "0", 120, v =>
         {
             settings.CdcTipMaxAgeDays = (int)v;
             settings.Save();
         });
-        root.Children.Add(Row("疾控提示有效期（天）",
-            "疾控多为月度发布，默认 30 天。", cdcAge));
+        var cdcAgeRow = Row("疾控提示有效期（天）",
+            "疾控多为月度发布，默认 30 天。", cdcAge);
+        root.Children.Add(cdcAgeRow);
 
         root.Children.Add(Row("用天气网核对是否已解除",
             "应急广播的预警新闻不会随预警失效自动撤下，打开后每次刷新都拿中国天气网比对：" +
@@ -564,16 +585,17 @@ public class WarningSettingsPage : SettingsPageBase
 
         root.Children.Add(SectionTitle("额外功能"));
 
-        root.Children.Add(Row("U 盘插拔提醒",
-            "插入或拔出 U 盘、移动硬盘时，在屏幕中央弹一张独立提示卡（插入提示注意黑板推拉以免损坏 U 盘和电脑接口，弹出时致谢）。" +
-            "样式可在上面「自检 → 发送测试」里选「U盘插入提醒 / U盘弹出提醒」预览。" +
-            UsbWatchService.DescribeCurrent(),
-            Toggle(settings.NotifyUsb, v =>
+        var notifyUsbToggle = Toggle(settings.NotifyUsb, v =>
             {
                 settings.NotifyUsb = v;
                 settings.Save();
                 WarningNotificationProvider.Instance?.SyncUsb();
-            })));
+            });
+        root.Children.Add(Row("U 盘插拔提醒",
+            "插入或拔出 U 盘、移动硬盘时，在屏幕中央弹一张独立提示卡（插入提示注意黑板推拉以免损坏 U 盘和电脑接口，弹出时致谢）。" +
+            "样式可在上面「自检 → 发送测试」里选「U盘插入提醒 / U盘弹出提醒」预览。" +
+            UsbWatchService.DescribeCurrent(),
+            notifyUsbToggle));
 
         var usbOpacity = new Slider
         {
@@ -611,9 +633,10 @@ public class WarningSettingsPage : SettingsPageBase
         };
         usbOpacityRow.Children.Add(usbOpacity);
         usbOpacityRow.Children.Add(usbOpacityText);
-        root.Children.Add(Row("提示卡透明度",
+        var usbOpacityRowBox = Row("提示卡透明度",
             "插入、弹出提示卡的透明程度，拖动即时生效；100% 为完全不透明，默认 88%。",
-            usbOpacityRow));
+            usbOpacityRow);
+        root.Children.Add(usbOpacityRowBox);
 
         var previewReminder = new Button
         {
@@ -649,6 +672,32 @@ public class WarningSettingsPage : SettingsPageBase
             Margin = new Thickness(0, 12, 0, 0),
             Content = new LiveCaption.Views.LiveCaptionSettingsPanel()
         });
+
+        // 子选项只在对应的开关打开时才显示：设置页短很多，也不会出现「改了却没生效」的项。
+        static void BindTo(ToggleSwitch parent, params Control[] children)
+        {
+            void Apply()
+            {
+                var on = parent.IsChecked == true;
+                foreach (var child in children)
+                {
+                    child.IsVisible = on;
+                }
+            }
+
+            Apply();
+            parent.IsCheckedChanged += (_, _) => Apply();
+        }
+
+        BindTo(geoFilterToggle, radiusRow);
+        BindTo(useMaxAgeToggle, maxAgeRow);
+        BindTo(onlyBreakToggle, urgentRow);
+        BindTo(useQuakeToggle, quakeMagnitudeRow, quakeWindowRow, quakeRadiusRow, eewRow, quakePollRow);
+        BindTo(typhoonToggle, typhoonRadiusRow);
+        BindTo(geohazardToggle, geohazardAgeRow);
+        BindTo(floodToggle, floodAgeRow);
+        BindTo(cdcToggle, cdcAgeRow);
+        BindTo(notifyUsbToggle, usbOpacityRowBox);
 
         _loading = false;
         Content = new ScrollViewer

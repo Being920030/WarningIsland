@@ -37,6 +37,7 @@ public class WarningComponent : ComponentBase<WarningSettings>
     private readonly StackPanel _content;
     private readonly Border _container;
     private readonly DispatcherTimer _rotate;
+    private readonly DispatcherTimer _autoHide;
 
     private IReadOnlyList<WarningItem> _items = Array.Empty<WarningItem>();
     private int _index;
@@ -92,6 +93,10 @@ public class WarningComponent : ComponentBase<WarningSettings>
             Render();
         };
 
+        // 布局被重新下发（集控、改组件设置）时 presenter 会重建，这里每秒把「无预警就收起」按回来。
+        _autoHide = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _autoHide.Tick += (_, _) => SyncHidden();
+
         Render();
         PluginLog.Write("预警组件实例已创建");
     }
@@ -101,6 +106,7 @@ public class WarningComponent : ComponentBase<WarningSettings>
         base.OnAttachedToVisualTree(e);
         WarningService.Updated += OnUpdated;
         Apply(WarningService.Current);
+        _autoHide.Start();
         PluginLog.Write("国家预警组件已挂到主界面");
     }
 
@@ -109,6 +115,7 @@ public class WarningComponent : ComponentBase<WarningSettings>
         base.OnDetachedFromVisualTree(e);
         WarningService.Updated -= OnUpdated;
         _rotate.Stop();
+        _autoHide.Stop();
     }
 
     private void OnUpdated()
@@ -148,11 +155,13 @@ public class WarningComponent : ComponentBase<WarningSettings>
             if (s.HideWhenNone)
             {
                 _container.IsVisible = false;
+                SyncHidden();
                 return;
             }
 
             _container.IsVisible = true;
             _text.Text = WarningService.LastRefresh == null ? "正在获取预警…" : "无预警";
+            SyncHidden();
             return;
         }
 
@@ -170,6 +179,18 @@ public class WarningComponent : ComponentBase<WarningSettings>
             : s.ShowArea && !string.IsNullOrWhiteSpace(item.Area)
                 ? $"{item.ShortText} · {item.Area}"
                 : item.ShortText;
+
+        SyncHidden();
+    }
+
+    /// <summary>
+    /// 没有预警、并且开着「无预警时隐藏」时，把组件连占位一起收起来；
+    /// 同一行没有别的可见组件时，ClassIsland 会把整行也收掉。
+    /// </summary>
+    private void SyncHidden()
+    {
+        var s = PluginSettings.Current;
+        PresenterAutoHide.SetHidden(this, _items.Count == 0 && s.HideWhenNone);
     }
 
     /// <summary>精简界面：只要类型 + 等级 + 区县，例如「低温黄色 · 浦东新区」。</summary>
